@@ -44,16 +44,6 @@ package "Accounts and Wallet" {
         - createdAt: Instant
     }
 
-    class AuditLog {
-        - id: UUID
-        - actorId: UUID
-        - actorRole: String
-        - action: String
-        - targetEntity: String
-        - reason: String
-        - createdAt: Instant
-    }
-
     enum VerificationLevel {
         BASIC
         VERIFIED
@@ -83,9 +73,34 @@ package "Accounts and Wallet" {
         captureHold records a DEBIT entry.
     end note
 
+}
+
+' =========================================================
+' 1b. AUDIT (F-13)
+' =========================================================
+package "Audit" {
+    class AuditLog {
+        - id: UUID
+        - actorId: UUID
+        - actorRole: String
+        - action: String
+        - targetEntity: String
+        - targetId: UUID
+        - reason: String
+        - createdAt: Instant
+    }
+
+    interface AuditRecorder {
+        + record(actorId: UUID, actorRole: String, action: String, target: String, targetId: UUID, reason: String): void
+    }
+
+    AuditRecorder ..> AuditLog : records
+
     note right of AuditLog
-        actorRole identifies the actor:
-        CUSTOMER, AGENT, SUPPORT, ADMIN.
+        Records who, when, and why for
+        money movements and admin actions.
+        Actor roles include CUSTOMER,
+        AGENT, SUPPORT, and ADMIN.
     end note
 }
 

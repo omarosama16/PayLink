@@ -22,7 +22,7 @@ rectangle PayLink {
   usecase "Hold funds" as UC9
   usecase "Send notification" as UC10
   usecase "Pay on behalf of customer" as UC11
-  usecase "Request refund" as UC12
+  usecase "Request refund for completed payment" as UC12
   usecase "Search payment by reference" as UC13
   usecase "Block / unblock account" as UC14
   usecase "Approve refund" as UC15
@@ -32,7 +32,7 @@ rectangle PayLink {
   usecase "View daily totals" as UC19
   usecase "Reconcile settlement file" as UC20
   usecase "Handle biller callback" as UC21
-  usecase "Release held funds" as UC22
+  usecase "Release hold after confirmed biller failure" as UC22
 }
 
 ' Primary actors & use cases
@@ -72,19 +72,25 @@ UC6 ..> UC10 : <<include>>
 UC5 ..> UC8 : <<include>>
 UC11 ..> UC6 : <<include>>
 
-UC12 ..> UC15 : <<extend>>
-UC12 ..> UC22 : <<include>>
+UC15 ..> UC12 : <<extend>>
 UC12 ..> UC10 : <<include>>
 
-UC15 ..> UC22 : <<include>>
 UC15 ..> UC10 : <<include>>
 
 UC21 ..> UC10 : <<include>>
 
 note right of UC22
-  Refunds apply to Failed payments
-  by releasing held funds (RELEASE_HOLD).
+  A definitive biller refusal releases
+  the payment hold (RELEASE_HOLD).
   Unknown payments are never refunded
   automatically before resolution.
+end note
+
+note right of UC12
+  This is the optional support-approved
+  refund workflow for a Completed payment.
+  It is separate from releasing a failed
+  payment hold and does not add a transition
+  out of the final Completed state.
 end note
 @enduml

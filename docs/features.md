@@ -8,21 +8,21 @@
 
 ## Feature Index & Traceability Matrix
 
-| Feature ID | Feature Name | Primary Module(s) | Functional Requirements & Stories | Hard Cases | Priority / Scope |
-|---|---|---|---|---|---|
-| **F-01** | Customer & Agent Onboarding, Verification & Account Control | Accounts & Wallet | FR-1 (US-01), FR-2 (US-02), FR-21 (US-21) | — | Must / Should (Phase 1+2) |
-| **F-02** | Digital Wallet & Immutable Append-Only Ledger | Accounts & Wallet | FR-3 (US-03), FR-4 (US-04), FR-5 (US-05) | HC-4 (US-29) | Must |
-| **F-03** | Biller Catalog & Dynamic Service Discovery | Biller Catalog | FR-6 (US-06), FR-7 (US-07) | — | Must |
-| **F-04** | Bill Inquiry & Pre-Payment Quote | Payment Processing, Biller Integration, Fees & Commissions | FR-8 (US-08) | — | Must |
-| **F-05** | Core Bill Payment Orchestration, State Machine & Idempotency | Payment Processing | FR-9 (US-09), FR-10 (US-10), FR-11 (US-11), FR-12 (US-12), FR-13 (US-13), FR-20 (US-20) | HC-1, HC-2, HC-4 | Must |
-| **F-06** | Agent-Assisted Payments & Commission Accounting | Payment Processing, Fees & Commissions, Accounts & Wallet | FR-17 (US-17) | — | Should |
-| **F-07** | Fraud Checks & Risk Rules Engine | Fraud Checks | FR-18 (US-18), FR-19 (US-19), FR-21 (US-21) | — | Must / Should |
-| **F-08** | Dynamic Fees, Promotions & Runtime Configuration | Fees & Commissions | FR-16 (US-16), FR-24 (US-24) | — | Must / Should |
-| **F-09** | Multi-Protocol Biller Integration & Async Callbacks | Biller Integration | FR-14 (US-14), FR-15 (US-15) | HC-6, HC-8 (US-30) | Must (+ Phase 2 CRs) |
-| **F-10** | Failure Refunds, Hold Release & Unknown Payment Guard | Payment Processing, Accounts & Wallet | FR-12 (US-12), FR-13 / Sec 2.5 (US-31), FR-27 (US-27) | HC-3 | Must (+ Phase 2 Could) |
-| **F-11** | Decoupled Customer Notifications & Retry Queue | Notifications | FR-22 (US-22), FR-23 (US-23) | HC-5 | Must / Should (+ Phase 2 Broker) |
-| **F-12** | Nightly Settlement & Reconciliation | Reconciliation | FR-26 (US-26) | HC-7 | Should (+ Phase 2 Broker) |
-| **F-13** | Audit Logging, Payment Lookup & Admin Reporting | Accounts & Wallet, Payment Processing | FR-20 (US-20), FR-25 (US-25), FR-28 (US-28) | — | Must / Could |
+| Feature ID | Feature Name | Owner | Primary Module(s) | Functional Requirements & Stories | Hard Cases | Priority / Scope |
+|---|---|---|---|---|---|---|
+| **F-01** | Customer & Agent Onboarding, Verification & Account Control | Youssef | Customer | FR-1 (US-01), FR-2 (US-02), FR-21 (US-21) | — | Must / Should (Phase 1+2) |
+| **F-02** | Digital Wallet & Immutable Append-Only Ledger | Mohamed | Wallet | FR-3 (US-03), FR-4 (US-04), FR-5 (US-05) | HC-4 (US-29) | Must |
+| **F-03** | Biller Catalog & Dynamic Service Discovery | Omar | Biller Catalog | FR-6 (US-06), FR-7 (US-07) | — | Must |
+| **F-04** | Bill Inquiry & Pre-Payment Quote | Youssef | Bill Inquiry, Biller Integration, Fee Config | FR-8 (US-08) | — | Must |
+| **F-05** | Core Bill Payment Orchestration, State Machine & Idempotency | Mohamed | Payment Processing | FR-9 (US-09), FR-10 (US-10), FR-11 (US-11), FR-12 (US-12), FR-13 (US-13), FR-20 (US-20) | HC-1, HC-2, HC-4 | Must |
+| **F-06** | Agent-Assisted Payments & Commission Accounting | Omar | Agent Commission, Customer, Wallet | FR-17 (US-17) | — | Should |
+| **F-07** | Fraud Checks & Risk Rules Engine | Youssef | Fraud Checks | FR-18 (US-18), FR-19 (US-19), FR-21 (US-21) | — | Must / Should |
+| **F-08** | Dynamic Fees, Promotions & Runtime Configuration | Youssef | Fee Config | FR-16 (US-16), FR-24 (US-24) | — | Must / Should |
+| **F-09** | Multi-Protocol Biller Integration & Async Callbacks | Omar | Biller Integration | FR-14 (US-14), FR-15 (US-15) | HC-6, HC-8 (US-30) | Must (+ Phase 2 CRs) |
+| **F-10** | Failure Refunds, Hold Release & Unknown Payment Guard | Mohamed | Refund, Payment Processing, Wallet | FR-12 (US-12), FR-13 / Sec 2.5 (US-31), FR-27 (US-27) | HC-3 | Must (+ Phase 2 Could) |
+| **F-11** | Decoupled Customer Notifications & Retry Queue | Youssef | Notifications | FR-22 (US-22), FR-23 (US-23) | HC-5 | Must / Should (+ Phase 2 Broker) |
+| **F-12** | Nightly Settlement & Reconciliation | Omar | Reconciliation | FR-26 (US-26) | HC-7 | Should (+ Phase 2 Broker) |
+| **F-13** | Audit Logging, Payment Lookup & Admin Reporting | Mohamed | Audit, Payment Processing, feature-owned queries | FR-20 (US-20), FR-25 (US-25), FR-28 (US-28) | — | Must / Could |
 
 ---
 
