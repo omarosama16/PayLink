@@ -14,19 +14,33 @@
 
 PayLink is designed as a **Layered Modular Monolith**. Instead of premature microservices deployment—which introduces distributed transaction complexities, network latency, and operational overhead—the system is organized into strictly bounded, loosely coupled modules within a single, highly maintainable Java 21 application.
 
-### 1.1 Module Boundaries and Public Interfaces
-The domain is partitioned into **8 distinct functional modules**, each residing in its own dedicated package. Each module communicates across boundaries exclusively through a **well-defined public interface**, keeping internal domain entities, state handlers, and helper classes package-private or internal:
+### 1.1 Feature Packages, Ownership, and Public Interfaces
 
-| Module / Package | Primary Responsibility | Public Interface / Entry Point | Internal Dependencies |
-| :--- | :--- | :--- | :--- |
-| **1. Accounts & Wallet** | Customer accounts, verification levels, agents, immutable ledger entries, hold/release lifecycle. | `WalletService`, `Wallet` domain API | None (Core Domain) |
-| **2. Biller Catalog** | Biller registry, service metadata, input validation schemas, min/max constraints. | `BillerCatalogService` | None (Catalog Domain) |
-| **3. Payment Processing** | Payment state machine, idempotency control, end-to-end payment orchestration. | `PaymentOrchestrator` | Accounts & Wallet, Biller Catalog, Fees & Commissions, Fraud Checks, `BillerAdapter` (Domain Interface) |
-| **4. Biller Integration** | Protocol adapters (REST/JSON, SOAP/XML, Async Callback, Batch CSV) and retry logic. | `BillerAdapterFactory`, Concrete Adapters | Biller Catalog, Shared Payment Contracts (`BillerAdapter` implementation via Dependency Inversion) |
-| **5. Fees & Commissions** | Dynamic fee strategies (Fixed, Percentage, Tiered, Promotion), agent commissions, runtime config. | `FeeCalculator`, `CommissionCalculator` | Biller Catalog |
-| **6. Fraud Checks** | Chain of Responsibility rules (Blocked account, velocity check, daily limits, single limits). | `FraudCheckHandler` | Accounts & Wallet, Fees & Limits |
-| **7. Notifications** | Decoupled notification dispatch (SMS, Push, Email), retry policies. | `PaymentEventListener` (Observer) | Payment Processing (Events) |
-| **8. Reconciliation** | Nightly batch comparison of settlement files against PayLink ledger; discrepancy reporting. | `ReconciliationService` | Payment Processing, Settlement Records |
+The application has **13 feature packages** grouped into the assignment's business
+capabilities. The feature IDs are the units of work assigned to the team; a feature
+may cross package boundaries when its use case needs another module's contract.
+The authoritative owner mapping and package map are in
+[`module-boundaries.md`](module-boundaries.md).
+
+| Feature | Package(s) | Primary public contract |
+| :--- | :--- | :--- |
+| F-01 Customer and account control | `customer` | `CustomerService`, `CustomerRepository` |
+| F-02 Wallet and ledger | `wallet` | `WalletService`, wallet/ledger domain API |
+| F-03 Biller catalog | `billercatalog` | `BillerCatalogService` |
+| F-04 Inquiry and quote | `billinquiry`, uses `feeconfig`, `billerintegration` | `BillInquiryService` |
+| F-05 Payment orchestration | `paymentprocessing` | `PaymentOrchestrator` |
+| F-06 Agent commission | `agentcommission`, uses `wallet` | `CommissionCalculator` |
+| F-07 Fraud and limits | `fraudchecks` | `FraudCheckHandler` chain |
+| F-08 Fees and runtime configuration | `feeconfig` | `FeeCalculator`, `FeeConfigurationService` |
+| F-09 Biller protocols and callbacks | `billerintegration` | `BillerAdapter`, `BillerAdapterFactory` |
+| F-10 Failure release and refund rules | `refund`, coordinated with `paymentprocessing` and `wallet` | `RefundService` and payment state contract |
+| F-11 Notifications | `notifications` | `PaymentEventListener`, `NotificationService` |
+| F-12 Settlement and reconciliation | `reconciliation` | `ReconciliationService` |
+| F-13 Audit, lookup, reporting | `audit`, lookup/report queries in owning features | `AuditRecorder` and feature query contracts |
+
+These are **design contracts**, not a claim that all listed operations are
+implemented. Feature boundaries, data ownership, and allowed cross-feature calls
+are detailed in `module-boundaries.md`.
 
 > **Architectural Note on Dependency Inversion (Zero Circular Dependency):**
 > `Payment Processing` does **not** depend on the concrete biller adapters. It depends solely on the abstract domain interface `BillerAdapter`. The `Biller Integration` module implements this interface (`ElectroCoAdapter ..|> BillerAdapter`). Source code dependencies point strictly inward toward the domain abstraction, fully adhering to Clean Architecture with no circular coupling.
