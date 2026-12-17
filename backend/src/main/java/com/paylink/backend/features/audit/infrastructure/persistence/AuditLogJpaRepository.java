@@ -1,6 +1,3 @@
 package com.paylink.backend.features.audit.infrastructure.persistence;
-
-import java.util.UUID;
-import org.springframework.data.jpa.repository.JpaRepository;
-
-public interface AuditLogJpaRepository extends JpaRepository<AuditLogEntity, UUID> {}
+import org.springframework.data.jpa.repository.JpaRepository; import java.util.UUID;
+public interface AuditLogJpaRepository extends JpaRepository<AuditLogEntity,UUID>{}

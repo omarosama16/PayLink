@@ -4,15 +4,15 @@ import com.paylink.backend.features.refund.domain.Refund;
 import java.util.UUID;
 
 public interface RefundService {
-    /** Verify ownership and completed payment status, then request support review. */
+    /** TODO: Verify ownership and Completed payment status, then create a support-review request. */
     Refund request(UUID paymentId, UUID customerId, String reason);
 
-    /** Approve once and atomically refund the total and reverse any agent commission. */
+    /** TODO: Approve once and atomically refund the full amount and reverse any agent commission. */
     Refund approve(UUID refundId, UUID supportId);
 
-    /** Reject a pending request and persist the support decision. */
+    /** TODO: Reject a pending request and persist the support decision. */
     Refund reject(UUID refundId, UUID supportId);
 
-    /** Load a refund request or raise the standard not-found exception. */
+    /** TODO: Load a refund request or raise the standard not-found exception. */
     Refund getRefund(UUID refundId);
 }

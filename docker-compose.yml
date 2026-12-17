@@ -27,6 +27,15 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/paylink
       SPRING_DATASOURCE_USERNAME: paylink
       SPRING_DATASOURCE_PASSWORD: paylink_dev_password
+      PAYLINK_ADMIN_API_KEY: ${PAYLINK_ADMIN_API_KEY:-}
+      ELECTROCO_BASE_URL: ${ELECTROCO_BASE_URL:-}
+      AQUACO_SOAP_ENDPOINT: ${AQUACO_SOAP_ENDPOINT:-}
+      TOPUPNET_BASE_URL: ${TOPUPNET_BASE_URL:-}
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-}
+      PAYLINK_SETTLEMENT_INBOX: /app/settlements
+      PAYLINK_SETTLEMENT_CRON: ${PAYLINK_SETTLEMENT_CRON:-0 0 2 * * *}
+    volumes:
+      - ./settlements:/app/settlements
     ports:
       - "8080:8080"
     depends_on:
@@ -37,12 +46,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-      args:
-        BACKEND_URL: http://backend:8080
     container_name: paylink-frontend
     restart: unless-stopped
-    environment:
-      BACKEND_URL: http://backend:8080
     ports:
       - "3000:3000"
     depends_on:

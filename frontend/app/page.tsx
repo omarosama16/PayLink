@@ -1,42 +1,69 @@
-"use client";
-
-import { useState } from "react";
-import { Icon } from "./components/Icon";
-import { OverviewPage } from "./components/OverviewPage";
-import { PaymentsPage } from "./components/PaymentsPage";
-import { WalletPage } from "./components/WalletPage";
-import type { Section, Wallet } from "./types";
-
-const sections: { id: Section; label: string; icon: string }[] = [
-  { id: "overview", label: "Overview", icon: "grid" },
-  { id: "wallet", label: "Wallet", icon: "wallet" },
-  { id: "payments", label: "Payments", icon: "receipt" },
-];
-const titles: Record<Section, string> = { overview: "Overview", wallet: "Wallet", payments: "Payments" };
+import Image from "next/image";
 
 export default function Home() {
-  const [section, setSection] = useState<Section>("overview");
-  const [customerId, setCustomerId] = useState("");
-  const [wallet, setWallet] = useState<Wallet | null>(null);
-
-  return <div className="app-shell" dir="ltr">
-    <aside className="sidebar">
-      <a className="brand" href="#home" onClick={() => setSection("overview")} aria-label="PayLink home"><span className="brand-mark"><span>p</span><i /></span><span className="brand-name">Pay<span>Link</span></span></a>
-      <div className="workspace-switcher"><span className="workspace-avatar">M</span><span className="workspace-copy"><strong>Workspace</strong><small>Test account</small></span><Icon name="chevron" size={16} /></div>
-      <div className="nav-caption">MAIN MENU</div>
-      <nav className="side-nav" aria-label="Main navigation">{sections.map((item) => <button key={item.id} className={`nav-item ${section === item.id ? "is-active" : ""}`} onClick={() => setSection(item.id)}><Icon name={item.icon} size={19} /><span>{item.label}</span>{item.id === "payments" && <span className="nav-dot" />}</button>)}</nav>
-      <div className="sidebar-spacer" />
-      <div className="sidebar-help"><div className="help-orb"><Icon name="bolt" size={18} /></div><strong>Need a hand?</strong><p>Use the Postman collection to explore available requests and example payloads.</p><a href="https://www.postman.com/" target="_blank" rel="noreferrer">Open Postman <Icon name="arrow" size={14} /></a></div>
-      <div className="sidebar-footer"><span className="online-dot" /> Demo workspace <span className="version">v1.0</span></div>
-    </aside>
-    <main className="main-area" id="home">
-      <header className="topbar"><div className="topbar-title"><span className="mobile-brand">Pay<span>Link</span></span><span className="breadcrumb">Dashboard <Icon name="chevron" size={14} /> <strong>{titles[section]}</strong></span></div><div className="topbar-actions"><span className="today-label">Test workspace</span><button className="icon-button" aria-label="Recent activity"><Icon name="clock" size={18} /></button><span className="user-avatar">M</span></div></header>
-      <div className="content-wrap">
-        {section === "overview" && <OverviewPage wallet={wallet} navigate={setSection} />}
-        {section === "wallet" && <WalletPage wallet={wallet} customerId={customerId} setCustomerId={setCustomerId} setWallet={setWallet} />}
-        {section === "payments" && <PaymentsPage />}
-        <footer className="main-footer"><span>© 2026 PayLink</span><span><i className="online-dot" /> API connected</span><span>Payments workspace</span></footer>
-      </div>
-    </main>
-  </div>;
+  return (
+    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
+      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
+        <Image
+          className="dark:invert h-5 w-[100px]"
+          src="/next.svg"
+          alt="Next.js logo"
+          width={100}
+          height={20}
+          priority
+        />
+        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
+          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
+            To get started, edit the{" "}
+            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
+              page.tsx
+            </code>{" "}
+            file.
+          </h1>
+          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
+            Looking for a starting point or more instructions? Head over to{" "}
+            <a
+              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
+              className="font-medium text-zinc-950 dark:text-zinc-50"
+            >
+              Templates
+            </a>{" "}
+            or the{" "}
+            <a
+              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
+              className="font-medium text-zinc-950 dark:text-zinc-50"
+            >
+              Learning
+            </a>{" "}
+            center.
+          </p>
+        </div>
+        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
+          <a
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
+            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Image
+              className="dark:invert h-[14px] w-4"
+              src="/vercel.svg"
+              alt="Vercel logomark"
+              width={16}
+              height={14}
+            />
+            Deploy Now
+          </a>
+          <a
+            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
+            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Documentation
+          </a>
+        </div>
+      </main>
+    </div>
+  );
 }

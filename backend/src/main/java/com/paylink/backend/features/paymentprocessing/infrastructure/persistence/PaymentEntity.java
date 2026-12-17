@@ -1,7 +1,6 @@
 package com.paylink.backend.features.paymentprocessing.infrastructure.persistence;
 
 import com.paylink.backend.features.paymentprocessing.domain.PaymentState;
-import com.paylink.backend.features.paymentprocessing.domain.Payment;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -58,9 +57,6 @@ public class PaymentEntity {
     @Column(name = "retry_count", nullable = false)
     private int retryCount;
 
-    @Column(name = "outcome_reason", length = 500)
-    private String outcomeReason;
-
     protected PaymentEntity() {}
 
     PaymentEntity(
@@ -109,11 +105,4 @@ public class PaymentEntity {
     public UUID getAgentId() { return agentId; }
     public Instant getUpdatedAt() { return updatedAt; }
     public int getRetryCount() { return retryCount; }
-    public String getOutcomeReason() { return outcomeReason; }
-
-    public void update(Payment payment) {
-        currentState = payment.getCurrentState();
-        outcomeReason = payment.getOutcomeReason();
-        updatedAt = Instant.now();
-    }
 }

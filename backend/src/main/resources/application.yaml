@@ -16,6 +16,21 @@ spring:
   flyway:
     enabled: true
 
+paylink:
+  security:
+    admin-api-key: ${PAYLINK_ADMIN_API_KEY:}
+  reconciliation:
+    inbox: ${PAYLINK_SETTLEMENT_INBOX:/app/settlements}
+    cron: ${PAYLINK_SETTLEMENT_CRON:0 0 2 * * *}
+  billers:
+    electroco:
+      base-url: ${ELECTROCO_BASE_URL:}
+    aquaco:
+      endpoint: ${AQUACO_SOAP_ENDPOINT:}
+    topupnet:
+      base-url: ${TOPUPNET_BASE_URL:}
+      callback-secret: ${TOPUPNET_CALLBACK_SECRET:}
+
 server:
   port: 8080
 

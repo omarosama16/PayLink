@@ -1,30 +1,12 @@
 package com.paylink.backend.features.billerintegration.infrastructure.adapter;
-
-import com.paylink.backend.features.billinquiry.domain.BillInquiryResult;
-import com.paylink.backend.features.billerintegration.domain.BillerAdapter;
-import com.paylink.backend.features.billerintegration.domain.BillerPaymentResult;
-import com.paylink.backend.features.billercatalog.domain.BillerService;
-import com.paylink.backend.features.paymentprocessing.domain.Payment;
-import com.paylink.backend.features.paymentprocessing.domain.PaymentState;
-import java.util.Map;
-
-public class AquaCoAdapter implements BillerAdapter {
-    /** TODO: Map PayLink inquiry fields to AquaCo SOAP and normalize success/error responses. */
-    @Override
-    public BillInquiryResult inquireBill(BillerService service, String accountReference,
-                                         Map<String, String> fields) {
-        throw new UnsupportedOperationException("AquaCo SOAP adapter skeleton");
-    }
-
-    /** TODO: Submit the bill payment through AquaCo and return a normalized result. */
-    @Override
-    public BillerPaymentResult payBill(Payment payment) {
-        throw new UnsupportedOperationException("AquaCo SOAP adapter skeleton");
-    }
-
-    /** TODO: Query AquaCo status and preserve Unknown when the provider cannot confirm an outcome. */
-    @Override
-    public PaymentState queryStatus(String reference) {
-        throw new UnsupportedOperationException("AquaCo SOAP adapter skeleton");
-    }
+import com.paylink.backend.features.billinquiry.domain.BillInquiryResult; import com.paylink.backend.features.billerintegration.domain.*; import com.paylink.backend.features.billercatalog.domain.BillerService; import com.paylink.backend.features.paymentprocessing.domain.*; import org.springframework.beans.factory.annotation.Value; import org.springframework.http.*; import org.springframework.stereotype.Component; import org.springframework.web.client.RestClient; import org.springframework.http.client.SimpleClientHttpRequestFactory; import java.time.Duration; import java.io.StringReader; import java.math.BigDecimal; import java.util.*; import javax.xml.parsers.DocumentBuilderFactory; import org.xml.sax.InputSource;
+/** SOAP/XML adapter. Provider-specific SOAPAction and XML mappings remain isolated here. */
+@Component public class AquaCoAdapter implements BillerAdapter {
+ private final RestClient client; private final String endpoint; public AquaCoAdapter(@Value("${paylink.billers.aquaco.endpoint:}") String endpoint){SimpleClientHttpRequestFactory factory=new SimpleClientHttpRequestFactory();factory.setConnectTimeout(Duration.ofSeconds(3));factory.setReadTimeout(Duration.ofSeconds(10));client=RestClient.builder().requestFactory(factory).build();this.endpoint=endpoint;} private void configured(){if(endpoint==null||endpoint.isBlank())throw new IllegalStateException("paylink.billers.aquaco.endpoint is not configured");}
+ private String xml(String value){return value==null?"":value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("\'","&apos;");}
+ private String post(String action,String xml){configured();return client.post().uri(endpoint).contentType(MediaType.TEXT_XML).header("SOAPAction",action).body(xml).retrieve().body(String.class);}
+ private String tag(String xml,String name){try{var f=DocumentBuilderFactory.newInstance();f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);f.setFeature("http://xml.org/sax/features/external-general-entities",false);f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);var d=f.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));var n=d.getElementsByTagName(name);return n.getLength()==0?null:n.item(0).getTextContent();}catch(Exception e){throw new IllegalStateException("Invalid AquaCo SOAP response",e);}}
+ public BillInquiryResult inquireBill(BillerService s,String ref,Map<String,String> fields){String xml="<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><Inquire><Service>"+xml(s.name())+"</Service><AccountReference>"+xml(ref)+"</AccountReference></Inquire></soap:Body></soap:Envelope>";String response=post("Inquire",xml);return new BillInquiryResult(tag(response,"BillReference"),tag(response,"CustomerName"),new BigDecimal(tag(response,"Amount")),Map.of());}
+ public BillerPaymentResult payBill(Payment p){String xml="<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><Pay><PaymentReference>"+xml(p.getReference())+"</PaymentReference><Amount>"+p.getAmount().toPlainString()+"</Amount></Pay></soap:Body></soap:Envelope>";String response=post("Pay",xml);String status=tag(response,"Status");if("rejected".equalsIgnoreCase(status))return new BillerPaymentResult(tag(response,"BillerReference"),PaymentState.Rejected,"AquaCo rejected the payment");return new BillerPaymentResult(tag(response,"BillerReference"),"success".equalsIgnoreCase(status)?PaymentState.Completed:"failed".equalsIgnoreCase(status)?PaymentState.Failed:PaymentState.Unknown,tag(response,"Message"));}
+ public PaymentState queryStatus(String ref){String response=post("QueryStatus","<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><QueryStatus><PaymentReference>"+xml(ref)+"</PaymentReference></QueryStatus></soap:Body></soap:Envelope>");String s=tag(response,"Status");return "success".equalsIgnoreCase(s)?PaymentState.Completed:"failed".equalsIgnoreCase(s)?PaymentState.Failed:PaymentState.Unknown;}
 }

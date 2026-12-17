@@ -475,3 +475,36 @@ Provides complete regulatory auditability for every financial movement and privi
   - Dedicated automated tests for all **8 Hard Cases** (`US-10`, `US-13`, `US-12`, `US-29`, `US-23`, `US-14`, `US-26`, `US-30`).
   - Performance target (NFR-3): `100 payments/second` sustained for `1 minute` against mock billers.
   - Local container orchestration via `docker-compose.yml` (`postgres`, `backend`, `frontend`, plus mock billers / broker in Phase 2).
+
+## F-03, F-06, F-09 and F-12 implementation notes
+
+### F-03 — Biller catalog
+
+The catalog is persisted through JPA entities in `billercatalog/infrastructure/persistence` and exposed at:
+
+- `GET /api/billers`
+- `GET /api/billers/{code}`
+- `GET /api/billers/{code}/services` (returns each service's `requiredFields` schema)
+- `POST|PUT|DELETE /api/admin/billers...` and service endpoints for catalog administration.
+
+Disabling a biller also disables its services. Catalog mutations write `audit_logs` entries. The admin endpoints are gated by `X-Admin-Key`; set `PAYLINK_ADMIN_API_KEY` before using them. This is a deployment gate, not a replacement for the planned user identity/role authorization provider.
+
+### F-06 — Agent commissions
+
+`CommissionCalculator` applies the configured decimal commission rate (default 0.4000) and only creates a commission entry for an active agent and a `Completed` payment. `CommissionAccountingService` persists the movement against the agent's wallet (resolved through `agents.customer_id` → `wallets.customer_id`) and the payment ID. The callback flow invokes it after a completed TopUpNet payment. A partial unique index on commission reference prevents duplicate commission ledger rows. Other synchronous payment-completion paths must invoke this same application service when the payment orchestration implementation is completed.
+
+### F-09 — Biller adapters and callbacks
+
+`BillerAdapterFactoryImpl` selects a provider adapter by normalized biller code, with protocol fallback. ElectroCo uses REST/JSON, AquaCo uses SOAP/XML with external-entity parsing disabled, and TopUpNet uses asynchronous REST and reports acceptance as `SentToBiller` until a callback arrives. HTTP connect/read timeouts are bounded (3s/10s). Provider endpoints and the TopUpNet callback HMAC secret are environment-configured; no provider credentials are committed. TopUpNet callback signatures are HMAC-SHA256 over `paymentReference:STATE`, supplied in `X-TopUpNet-Signature`. Callback receipts are unique by biller, payment reference, and state.
+
+Provider-specific request/response field contracts must be aligned with the real biller API documentation before production use. NetCo remains intentionally deferred to Phase 2.
+
+### F-12 — Settlement reconciliation
+
+`POST /api/admin/settlements/{billerCode}?settlementDate=YYYY-MM-DD` accepts a multipart CSV file with columns `biller_reference,payment_reference,amount,status` (`PAID`, `FAILED`, `PENDING`). It persists the file, rows, report, and discrepancies. Matching checks payment reference, amount, and state; a settlement PAID row against a PayLink Failed payment is recorded as a discrepancy. A nightly scheduler (default 02:00 server time) also scans `/app/settlements` for files named `BILLERCODE_yyyy-MM-dd.csv`, then moves successfully processed files into a `processed/` subdirectory. Docker mounts `./settlements` at that inbox.
+
+Unknown-payment capture/release/refund orchestration remains coupled to the unfinished F-05/F-02/F-10 application services in this repository and is deliberately not simulated by the import operation.
+
+### Docker configuration
+
+The existing Compose topology is unchanged. Supply `PAYLINK_ADMIN_API_KEY`, `ELECTROCO_BASE_URL`, `AQUACO_SOAP_ENDPOINT`, `TOPUPNET_BASE_URL`, and `TOPUPNET_CALLBACK_SECRET` through the shell or a local `.env` file. The application starts without external provider endpoints configured, but biller calls and admin routes fail closed until their required configuration is supplied.

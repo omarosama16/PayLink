@@ -1,30 +1,16 @@
 package com.paylink.backend.features.billerintegration.infrastructure.adapter;
 
-import com.paylink.backend.features.billinquiry.domain.BillInquiryResult;
-import com.paylink.backend.features.billerintegration.domain.BillerAdapter;
-import com.paylink.backend.features.billerintegration.domain.BillerPaymentResult;
-import com.paylink.backend.features.billercatalog.domain.BillerService;
-import com.paylink.backend.features.paymentprocessing.domain.Payment;
-import com.paylink.backend.features.paymentprocessing.domain.PaymentState;
-import java.util.Map;
+import com.paylink.backend.features.billinquiry.domain.BillInquiryResult; import com.paylink.backend.features.billerintegration.domain.*; import com.paylink.backend.features.billercatalog.domain.BillerService; import com.paylink.backend.features.paymentprocessing.domain.*;
+import org.springframework.beans.factory.annotation.Value; import org.springframework.http.MediaType; import org.springframework.stereotype.Component; import org.springframework.web.client.RestClient; import org.springframework.http.client.SimpleClientHttpRequestFactory; import java.time.Duration; import java.math.BigDecimal; import java.util.*;
 
-public class ElectroCoAdapter implements BillerAdapter {
-    /** TODO: Map PayLink inquiry fields to ElectroCo and normalize success/error responses. */
-    @Override
-    public BillInquiryResult inquireBill(BillerService service, String accountReference,
-                                         Map<String, String> fields) {
-        throw new UnsupportedOperationException("ElectroCo adapter skeleton");
-    }
-
-    /** TODO: Submit the bill payment through ElectroCo and return a normalized result. */
-    @Override
-    public BillerPaymentResult payBill(Payment payment) {
-        throw new UnsupportedOperationException("ElectroCo adapter skeleton");
-    }
-
-    /** TODO: Query ElectroCo status and preserve Unknown when the provider cannot confirm an outcome. */
-    @Override
-    public PaymentState queryStatus(String reference) {
-        throw new UnsupportedOperationException("ElectroCo adapter skeleton");
-    }
+/** ElectroCo REST/JSON boundary. API-v2 field and amount conversions belong only in this adapter. */
+@Component public class ElectroCoAdapter implements BillerAdapter {
+ private final RestClient client; private final String baseUrl;
+ public ElectroCoAdapter(@Value("${paylink.billers.electroco.base-url:}") String baseUrl){SimpleClientHttpRequestFactory factory=new SimpleClientHttpRequestFactory();factory.setConnectTimeout(Duration.ofSeconds(3));factory.setReadTimeout(Duration.ofSeconds(10));this.client=RestClient.builder().requestFactory(factory).build();this.baseUrl=baseUrl;}
+ private void configured(){if(baseUrl==null||baseUrl.isBlank())throw new IllegalStateException("paylink.billers.electroco.base-url is not configured");}
+ public BillInquiryResult inquireBill(BillerService service,String accountReference,Map<String,String> fields){configured();Map<?,?> body=client.post().uri(baseUrl+"/inquiries").contentType(MediaType.APPLICATION_JSON).body(Map.of("service",service.name(),"accountReference",accountReference,"fields",fields==null?Map.of():fields)).retrieve().body(Map.class);if(body==null)throw new IllegalStateException("ElectroCo returned an empty inquiry response");return new BillInquiryResult(Objects.toString(body.get("billReference"),null),Objects.toString(body.get("customerName"),null),new BigDecimal(Objects.toString(body.get("amount"))),Map.of());}
+ public BillerPaymentResult payBill(Payment payment){configured();Map<?,?> body=client.post().uri(baseUrl+"/payments").contentType(MediaType.APPLICATION_JSON).header("Idempotency-Key",payment.getIdempotencyKey()).body(Map.of("paymentReference",payment.getReference(),"amount",payment.getAmount())).retrieve().body(Map.class);return normalize(body);}
+ public PaymentState queryStatus(String reference){configured();Map<?,?> body=client.get().uri(baseUrl+"/payments/{reference}",reference).retrieve().body(Map.class);return state(body==null?null:body.get("status"));}
+ private BillerPaymentResult normalize(Map<?,?> b){if(b==null)throw new IllegalStateException("ElectroCo returned an empty payment response");return new BillerPaymentResult(Objects.toString(b.get("billerReference"),null),state(b.get("status")),Objects.toString(b.get("message"),""));}
+ private PaymentState state(Object value){String s=Objects.toString(value,"unknown").toLowerCase(Locale.ROOT);return switch(s){case "success","completed","paid"->PaymentState.Completed;case "failed","rejected"->PaymentState.Failed;case "accepted","pending","processing"->PaymentState.SentToBiller;default->PaymentState.Unknown;};}
 }

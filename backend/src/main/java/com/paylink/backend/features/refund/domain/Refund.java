@@ -13,34 +13,23 @@ public record Refund(
     Instant requestedAt,
     Instant reviewedAt
 ) {
-    /** Create a request for a completed payment and leave it pending support review. */
+    /** TODO: Create a request only for a Completed payment and leave it pending support review. */
     public static Refund requested(UUID id, UUID paymentId, UUID customerId, String reason, Instant requestedAt) {
-        if (id == null || paymentId == null || customerId == null) throw new IllegalArgumentException("Refund identifiers are required");
-        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("Refund reason is required");
-        if (requestedAt == null) throw new IllegalArgumentException("Request time is required");
-        return new Refund(id, paymentId, customerId, RefundStatus.REQUESTED, reason.trim(), null, requestedAt, null);
+        throw new UnsupportedOperationException("TODO: request refund");
     }
 
-    /** Approve only a pending request and retain the reviewer and timestamp. */
+    /** TODO: Approve only a pending request and retain the reviewing support actor and timestamp. */
     public Refund approve(UUID supportId, Instant reviewedAt) {
-        requirePending(supportId, reviewedAt);
-        return new Refund(id, paymentId, customerId, RefundStatus.APPROVED, reason, supportId, requestedAt, reviewedAt);
+        throw new UnsupportedOperationException("TODO: approve refund");
     }
 
-    /** Reject only a pending request and retain the reviewer and timestamp. */
+    /** TODO: Reject only a pending request and retain the reviewing support actor and timestamp. */
     public Refund reject(UUID supportId, Instant reviewedAt) {
-        requirePending(supportId, reviewedAt);
-        return new Refund(id, paymentId, customerId, RefundStatus.REJECTED, reason, supportId, requestedAt, reviewedAt);
+        throw new UnsupportedOperationException("TODO: reject refund");
     }
 
-    /** Mark completed after the refund and any commission reversal are committed. */
+    /** TODO: Mark completed only after the full refund and commission reversal ledger entries are committed. */
     public Refund markCompleted() {
-        if (status != RefundStatus.APPROVED) throw new IllegalStateException("Only an approved refund can be completed");
-        return new Refund(id, paymentId, customerId, RefundStatus.COMPLETED, reason, reviewedBy, requestedAt, reviewedAt);
-    }
-
-    private void requirePending(UUID supportId, Instant time) {
-        if (status != RefundStatus.REQUESTED) throw new IllegalStateException("Refund is not awaiting review");
-        if (supportId == null || time == null) throw new IllegalArgumentException("Reviewer and review time are required");
+        throw new UnsupportedOperationException("TODO: complete refund");
     }
 }

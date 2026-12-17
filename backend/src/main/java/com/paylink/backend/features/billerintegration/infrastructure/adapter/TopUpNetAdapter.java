@@ -1,36 +1,10 @@
 package com.paylink.backend.features.billerintegration.infrastructure.adapter;
-
-import com.paylink.backend.features.billinquiry.domain.BillInquiryResult;
-import com.paylink.backend.features.billerintegration.domain.BillerAdapter;
-import com.paylink.backend.features.billerintegration.domain.BillerCallback;
-import com.paylink.backend.features.billerintegration.domain.BillerPaymentResult;
-import com.paylink.backend.features.billercatalog.domain.BillerService;
-import com.paylink.backend.features.paymentprocessing.domain.Payment;
-import com.paylink.backend.features.paymentprocessing.domain.PaymentState;
-import java.util.Map;
-
-public class TopUpNetAdapter implements BillerAdapter {
-    /** TODO: Map PayLink inquiry fields to TopUpNet and normalize success/error responses. */
-    @Override
-    public BillInquiryResult inquireBill(BillerService service, String accountReference,
-                                         Map<String, String> fields) {
-        throw new UnsupportedOperationException("TopUpNet adapter skeleton");
-    }
-
-    /** TODO: Submit the top-up through TopUpNet with a stable idempotency reference. */
-    @Override
-    public BillerPaymentResult payBill(Payment payment) {
-        throw new UnsupportedOperationException("TopUpNet adapter skeleton");
-    }
-
-    /** TODO: Query TopUpNet status and preserve Unknown when the provider cannot confirm an outcome. */
-    @Override
-    public PaymentState queryStatus(String reference) {
-        throw new UnsupportedOperationException("TopUpNet adapter skeleton");
-    }
-
-    /** TODO: Authenticate, validate and deduplicate callbacks before forwarding the outcome to payment processing. */
-    public void handleCallback(BillerCallback callback) {
-        throw new UnsupportedOperationException("TopUpNet callback skeleton");
-    }
+import com.paylink.backend.features.billinquiry.domain.BillInquiryResult; import com.paylink.backend.features.billerintegration.domain.*; import com.paylink.backend.features.billercatalog.domain.BillerService; import com.paylink.backend.features.paymentprocessing.domain.*; import org.springframework.beans.factory.annotation.Value; import org.springframework.http.MediaType; import org.springframework.stereotype.Component; import org.springframework.web.client.RestClient; import org.springframework.http.client.SimpleClientHttpRequestFactory; import java.time.Duration; import java.math.BigDecimal; import java.util.*;
+/** Async REST adapter: acceptance is not payment completion; final state arrives via callback. */
+@Component public class TopUpNetAdapter implements BillerAdapter {
+ private final RestClient client; private final String baseUrl; public TopUpNetAdapter(@Value("${paylink.billers.topupnet.base-url:}") String url){SimpleClientHttpRequestFactory factory=new SimpleClientHttpRequestFactory();factory.setConnectTimeout(Duration.ofSeconds(3));factory.setReadTimeout(Duration.ofSeconds(10));client=RestClient.builder().requestFactory(factory).build();baseUrl=url;} private void configured(){if(baseUrl==null||baseUrl.isBlank())throw new IllegalStateException("paylink.billers.topupnet.base-url is not configured");}
+ public BillInquiryResult inquireBill(BillerService s,String ref,Map<String,String> fields){configured();Map<?,?> b=client.post().uri(baseUrl+"/inquiries").contentType(MediaType.APPLICATION_JSON).body(Map.of("service",s.name(),"accountReference",ref,"fields",fields==null?Map.of():fields)).retrieve().body(Map.class);if(b==null)throw new IllegalStateException("TopUpNet returned an empty inquiry response");return new BillInquiryResult(Objects.toString(b.get("billReference"),null),Objects.toString(b.get("customerName"),null),new BigDecimal(Objects.toString(b.get("amount"))),Map.of());}
+ public BillerPaymentResult payBill(Payment p){configured();Map<?,?> b=client.post().uri(baseUrl+"/payments").contentType(MediaType.APPLICATION_JSON).header("Idempotency-Key",p.getIdempotencyKey()).body(Map.of("paymentReference",p.getReference(),"amount",p.getAmount())).retrieve().body(Map.class);if(b==null)throw new IllegalStateException("TopUpNet returned an empty payment response");return new BillerPaymentResult(Objects.toString(b.get("billerReference"),null),PaymentState.SentToBiller,Objects.toString(b.get("message"),"accepted"));}
+ public PaymentState queryStatus(String ref){configured();Map<?,?> b=client.get().uri(baseUrl+"/payments/{reference}",ref).retrieve().body(Map.class);String s=Objects.toString(b==null?null:b.get("status"),"unknown").toLowerCase(Locale.ROOT);return switch(s){case "success","completed","paid"->PaymentState.Completed;case "failed","rejected"->PaymentState.Failed;case "accepted","pending","processing"->PaymentState.SentToBiller;default->PaymentState.Unknown;};}
+ public void handleCallback(BillerCallback callback){throw new UnsupportedOperationException("Use the authenticated callback controller to route callbacks to PaymentOrchestrator");}
 }

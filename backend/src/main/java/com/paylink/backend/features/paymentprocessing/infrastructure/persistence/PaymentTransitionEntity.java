@@ -34,21 +34,4 @@ public class PaymentTransitionEntity {
     private Instant occurredAt;
 
     protected PaymentTransitionEntity() {}
-
-    public PaymentTransitionEntity(UUID id, UUID paymentId, PaymentState fromState, PaymentState toState,
-                                   String event, Instant occurredAt) {
-        this.id = id;
-        this.paymentId = paymentId;
-        this.fromState = fromState;
-        this.toState = toState;
-        this.event = event;
-        this.occurredAt = occurredAt;
-    }
-
-    public UUID getId() { return id; }
-    public UUID getPaymentId() { return paymentId; }
-    public PaymentState getFromState() { return fromState; }
-    public PaymentState getToState() { return toState; }
-    public String getEvent() { return event; }
-    public Instant getOccurredAt() { return occurredAt; }
 }
