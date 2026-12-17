@@ -22,8 +22,19 @@ public class PaymentMapper {
             entity.getTotalAmount(),
             entity.getCurrentState(),
             transitions,
-            entity.getCreatedAt()
+            entity.getCreatedAt(),
+            entity.getOutcomeReason()
         );
+    }
+
+    public PaymentTransition toDomain(PaymentTransitionEntity entity) {
+        return new PaymentTransition(entity.getId(), entity.getFromState(), entity.getToState(),
+            entity.getEvent(), entity.getOccurredAt());
+    }
+
+    public PaymentTransitionEntity toEntity(PaymentTransition transition, UUID paymentId) {
+        return new PaymentTransitionEntity(transition.id(), paymentId, transition.fromState(),
+            transition.toState(), transition.event(), transition.occurredAt());
     }
 
     public PaymentEntity toEntity(

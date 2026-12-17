@@ -133,14 +133,23 @@ not specified in the assignment; configure them rather than hard-coding invented
 values. SMS/PUSH delivery failure must never change a Completed or Refunded payment.
 
 Wallet balances must always be derived from append-only ledger entries; never add a
-stored available or held balance. Payment idempotency, wallet holds, capture/release,
-state transition, and audit writes need explicit transaction design before business
-implementation.
+stored available or held balance. Wallet writes lock the wallet row and append the
+ledger entry with its audit record in one database transaction. Payment outcome
+updates lock the payment row and commit ledger movements and state transitions in
+the same transaction.
 
 ## Current implementation status
 
-This is a compiling architecture skeleton, not a finished backend. REST routes return
-`501 Not Implemented`; application operations marked with
-`UnsupportedOperationException` still need implementation and tests. The database
-migration describes the planned schema, but persistence mappings and repositories
-remain to be added per feature.
+The wallet read/top-up routes, ledger persistence, audit persistence, payment lookup
+and outcome handling, Unknown status re-query operation, refund review workflow,
+and daily totals query are implemented. Payment state transitions and wallet
+balances are derived from domain records.
+
+Payment creation through the REST controller still needs a composition adapter that
+resolves customer and catalog data, current fees, fraud policies, and the selected
+biller adapter. Those dependencies are owned by the customer/catalog, fee/fraud,
+and biller integration features; the `PaymentService.createAndProcessPayment`
+entry point accepts them after resolution. The retry policy and command need a
+runtime scheduler to enqueue the configured attempts. Admin report exposure also
+needs the project's authentication/authorization policy. These are integration
+gaps, not implemented behavior.

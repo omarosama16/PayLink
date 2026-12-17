@@ -14,10 +14,31 @@ public class Payment {
     private BigDecimal fee;
     private BigDecimal totalAmount;
     private PaymentState currentState = PaymentState.Initiated;
+    private String outcomeReason;
     private final List<PaymentTransition> transitions = new ArrayList<>();
     private Instant createdAt;
 
     public Payment() {}
+
+    public static Payment initiate(
+        UUID id, String reference, String idempotencyKey,
+        BigDecimal amount, BigDecimal fee, Instant createdAt
+    ) {
+        if (id == null || createdAt == null) throw new IllegalArgumentException("Payment id and creation time are required");
+        if (reference == null || reference.isBlank()) throw new IllegalArgumentException("Payment reference is required");
+        if (idempotencyKey == null || idempotencyKey.isBlank()) throw new IllegalArgumentException("Idempotency key is required");
+        if (amount == null || amount.signum() <= 0 || fee == null || fee.signum() < 0)
+            throw new IllegalArgumentException("Amount must be positive and fee cannot be negative");
+        Payment payment = new Payment();
+        payment.id = id;
+        payment.reference = reference.trim();
+        payment.idempotencyKey = idempotencyKey.trim();
+        payment.amount = amount;
+        payment.fee = fee;
+        payment.totalAmount = amount.add(fee);
+        payment.createdAt = createdAt;
+        return payment;
+    }
 
     public static Payment reconstitute(
         UUID id,
@@ -30,6 +51,14 @@ public class Payment {
         List<PaymentTransition> transitions,
         Instant createdAt
     ) {
+        return reconstitute(id, reference, idempotencyKey, amount, fee, totalAmount, currentState, transitions, createdAt, null);
+    }
+
+    public static Payment reconstitute(
+        UUID id, String reference, String idempotencyKey, BigDecimal amount, BigDecimal fee,
+        BigDecimal totalAmount, PaymentState currentState, List<PaymentTransition> transitions,
+        Instant createdAt, String outcomeReason
+    ) {
         Payment payment = new Payment();
         payment.id = id;
         payment.reference = reference;
@@ -40,6 +69,7 @@ public class Payment {
         payment.currentState = currentState;
         payment.transitions.addAll(transitions);
         payment.createdAt = createdAt;
+        payment.outcomeReason = outcomeReason;
         return payment;
     }
 
@@ -52,39 +82,78 @@ public class Payment {
     public PaymentState getCurrentState() { return currentState; }
     public List<PaymentTransition> getTransitions() { return List.copyOf(transitions); }
     public Instant getCreatedAt() { return createdAt; }
+    public String getOutcomeReason() { return outcomeReason; }
 
-    /** TODO: Move from Initiated to FundsHeld and record the transition timestamp. */
+    /** Move from Initiated to FundsHeld after a ledger hold succeeds. */
     public PaymentTransition holdFunds() {
-        throw new UnsupportedOperationException("Initiated/FundsHeld state skeleton");
+        return transition(PaymentState.Initiated, PaymentState.FundsHeld, "funds-held");
     }
 
-    /** TODO: Move from FundsHeld to SentToBiller after the wallet hold succeeds. */
+    /** Mark the biller request as sent after the wallet hold succeeds. */
     public PaymentTransition sendToBiller() {
-        throw new UnsupportedOperationException("FundsHeld/SentToBiller state skeleton");
+        return transition(PaymentState.FundsHeld, PaymentState.SentToBiller, "sent-to-biller");
     }
 
-    /** TODO: Move from SentToBiller to Completed; ignore duplicate terminal callbacks. */
+    /** Complete an in-flight payment; repeated success callbacks have no effect. */
     public PaymentTransition confirm() {
-        throw new UnsupportedOperationException("Biller confirmation state skeleton");
+        if (currentState == PaymentState.Completed) return null;
+        if (currentState != PaymentState.SentToBiller && currentState != PaymentState.Unknown)
+            throw invalidTransition(PaymentState.Completed);
+        return transition(currentState, PaymentState.Completed, "biller-confirmed");
     }
 
-    /** TODO: Move a confirmed biller failure to Failed and retain its failure reason. */
+    /** Move a confirmed biller failure to Failed and retain its reason. */
     public PaymentTransition fail() {
-        throw new UnsupportedOperationException("Biller failure state skeleton");
+        return fail("Biller refused the payment");
     }
 
-    /** TODO: Move a timed-out biller request to Unknown without releasing held funds. */
+    public PaymentTransition fail(String reason) {
+        if (currentState == PaymentState.Failed) return null;
+        if (currentState != PaymentState.SentToBiller && currentState != PaymentState.Unknown)
+            throw invalidTransition(PaymentState.Failed);
+        outcomeReason = requireReason(reason);
+        return transition(currentState, PaymentState.Failed, "biller-refused");
+    }
+
+    /** Mark a timed-out biller request Unknown without releasing held funds. */
     public PaymentTransition markUnknown() {
-        throw new UnsupportedOperationException("Unknown timeout state skeleton");
+        if (currentState == PaymentState.Unknown) return null;
+        return transition(PaymentState.SentToBiller, PaymentState.Unknown, "biller-timeout");
     }
 
-    /** TODO: Move a rejected request to Rejected and record the rejection reason. */
+    /** Reject a request before it is sent to the biller. */
     public PaymentTransition reject() {
-        throw new UnsupportedOperationException("Rejected state skeleton");
+        return reject("Payment rejected");
     }
 
-    /** TODO: Move only an eligible Failed payment to Refunded after ledger compensation. */
+    public PaymentTransition reject(String reason) {
+        if (currentState == PaymentState.Rejected) return null;
+        if (currentState != PaymentState.Initiated) throw invalidTransition(PaymentState.Rejected);
+        outcomeReason = requireReason(reason);
+        return transition(currentState, PaymentState.Rejected, "payment-rejected");
+    }
+
+    /** Mark a failed payment Refunded after its held amount is released. */
     public PaymentTransition refund() {
-        throw new UnsupportedOperationException("Failed/Refunded state skeleton");
+        if (currentState == PaymentState.Refunded) return null;
+        return transition(PaymentState.Failed, PaymentState.Refunded, "failed-payment-hold-released");
+    }
+
+    private PaymentTransition transition(PaymentState expected, PaymentState target, String event) {
+        if (currentState != expected) throw invalidTransition(target);
+        PaymentState from = currentState;
+        currentState = target;
+        PaymentTransition result = new PaymentTransition(UUID.randomUUID(), from, target, event, Instant.now());
+        transitions.add(result);
+        return result;
+    }
+
+    private IllegalStateException invalidTransition(PaymentState target) {
+        return new IllegalStateException("Cannot transition payment from " + currentState + " to " + target);
+    }
+
+    private static String requireReason(String reason) {
+        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("A reason is required");
+        return reason.trim();
     }
 }

@@ -1,0 +1,19 @@
+import type { Wallet, Section } from "../types";
+import { money } from "../types";
+import { EmptyState } from "./Feedback";
+import { Icon } from "./Icon";
+import { LedgerTable } from "./LedgerTable";
+
+function Metric({ icon, label, value, helper, tone }: { icon: string; label: string; value: string; helper: string; tone: string }) {
+  return <article className="metric-card"><div className={`metric-icon ${tone}`}><Icon name={icon} size={19} /></div><span className="metric-label">{label}</span><strong className="metric-value">{value}</strong><small>{helper}</small></article>;
+}
+
+export function OverviewPage({ wallet, navigate }: { wallet: Wallet | null; navigate: (section: Section) => void }) {
+  return <>
+    <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> PAYMENTS WORKSPACE</div><h1>Welcome to <span>PayLink</span></h1><p>Manage wallets and track payment activity from one place.</p></div><div className="date-pill"><Icon name="clock" size={16} /> Payment operations</div></section>
+    <section className="wallet-banner"><div className="banner-content"><div className="banner-label"><span className="banner-icon"><Icon name="wallet" size={17} /></span> Available wallet balance</div><div className="banner-amount">{wallet ? money.format(wallet.availableBalance) : "— — —"}</div><div className="banner-footnote">{wallet ? `Held balance ${money.format(wallet.heldBalance)}` : "Load a customer wallet to see its balance"}</div></div><div className="banner-decoration decoration-one" /><div className="banner-decoration decoration-two" /><div className="banner-action"><span className="banner-orbit"><Icon name="arrow" size={21} /></span><button onClick={() => navigate("wallet")}>Manage wallet <Icon name="chevron" size={15} /></button></div></section>
+    <section className="metrics-grid"><Metric icon="wallet" label="Available balance" value={wallet ? money.format(wallet.availableBalance) : "—"} helper={wallet?.currency ?? "Load a wallet to begin"} tone="blue" /><Metric icon="clock" label="Held balance" value={wallet ? money.format(wallet.heldBalance) : "—"} helper="For payments in progress" tone="purple" /><Metric icon="receipt" label="Wallet transactions" value={wallet ? String(wallet.entries.length) : "—"} helper="Recorded ledger entries" tone="cyan" /></section>
+    <section className="dashboard-grid"><div className="panel transactions-panel"><div className="panel-heading"><div><h2>Recent activity</h2><p>Latest transactions for this wallet</p></div><button className="text-button" onClick={() => navigate("wallet")}>View all <Icon name="chevron" size={15} /></button></div>{wallet ? <LedgerTable entries={wallet.entries.slice(0, 5)} /> : <EmptyState icon="wallet" title="No wallet loaded" description="Open Wallet and enter a customer ID to see recent activity." />}</div>
+      <div className="panel quick-panel"><div className="panel-heading"><div><h2>Quick actions</h2><p>Jump to common tasks</p></div><span className="panel-kebab">•••</span></div><button className="quick-action" onClick={() => navigate("wallet")}><span className="quick-icon blue-icon"><Icon name="plus" size={19} /></span><span><strong>Top up a wallet</strong><small>Add a test balance entry</small></span><Icon name="chevron" size={16} /></button><button className="quick-action" onClick={() => navigate("payments")}><span className="quick-icon purple-icon"><Icon name="search" size={19} /></span><span><strong>Find a payment</strong><small>View its status and history</small></span><Icon name="chevron" size={16} /></button><div className="service-note"><span className="service-note-mark"><Icon name="check" size={14} /></span><span><strong>Connected endpoints</strong><small>Wallet and payment lookup APIs</small></span></div></div></section>
+  </>;
+}

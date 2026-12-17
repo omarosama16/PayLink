@@ -1,0 +1,53 @@
+{
+  "info": {
+    "_postman_id": "ca95ac8d-a48e-40f4-b994-7b829975ac44",
+    "name": "PayLink Endpoints Test",
+    "description": "Requests for PayLink endpoints currently available in the backend. Set customerId to an existing customer UUID and paymentReference to an existing payment reference. The create-payment request records the current known 501 integration gap as an expected response.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "backendUrl", "value": "http://localhost:8080" },
+    { "key": "customerId", "value": "00000000-0000-0000-0000-000000000000" },
+    { "key": "paymentReference", "value": "PL-REPLACE-WITH-AN-EXISTING-REFERENCE" },
+    { "key": "topUpAmount", "value": "25.50" }
+  ],
+  "item": [
+    {
+      "name": "Health check",
+      "request": { "method": "GET", "header": [], "url": "{{backendUrl}}/actuator/health", "description": "Confirms the Spring Boot process is available." },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Health endpoint returns 200', function () {", "  pm.response.to.have.status(200);", "});", "pm.test('Health status is UP', function () {", "  pm.expect(pm.response.json().status).to.eql('UP');", "});"] } }]
+    },
+    {
+      "name": "Wallet - read balance and ledger",
+      "request": { "method": "GET", "header": [], "url": "{{backendUrl}}/api/wallets/{{customerId}}", "description": "Requires an existing customer and wallet." },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Wallet endpoint returns 200', function () {", "  pm.response.to.have.status(200);", "});", "pm.test('Wallet includes derived balances and entries', function () {", "  const body = pm.response.json();", "  pm.expect(body).to.have.property('availableBalance');", "  pm.expect(body).to.have.property('heldBalance');", "  pm.expect(body.entries).to.be.an('array');", "});"] } }]
+    },
+    {
+      "name": "Wallet - create simulated top-up",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"amount\": {{topUpAmount}},\n  \"reference\": \"TOPUP-{{$timestamp}}-{{$randomInt}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{backendUrl}}/api/wallets/{{customerId}}/top-ups",
+        "description": "Appends a TOP_UP ledger entry. This is a simulated credit; no card provider is contacted. Run the wallet read request again to see the updated balance."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Top-up endpoint returns 200', function () {", "  pm.response.to.have.status(200);", "});", "pm.test('Top-up returns a ledger entry', function () {", "  const body = pm.response.json();", "  pm.expect(body.type).to.eql('TOP_UP');", "  pm.expect(body.reference).to.include('TOPUP-');", "});"] } }]
+    },
+    {
+      "name": "Payments - read payment and transition history",
+      "request": { "method": "GET", "header": [], "url": "{{backendUrl}}/api/payments/{{paymentReference}}", "description": "Requires an existing payment reference." },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Payment lookup returns 200', function () {", "  pm.response.to.have.status(200);", "});", "pm.test('Payment includes state, totals and history', function () {", "  const body = pm.response.json();", "  pm.expect(body).to.have.property('state');", "  pm.expect(body).to.have.property('totalAmount');", "  pm.expect(body.history).to.be.an('array');", "});"] } }]
+    },
+    {
+      "name": "Payments - create payment (currently not wired)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"serviceId\": \"00000000-0000-0000-0000-000000000000\",\n  \"amount\": 25.00,\n  \"idempotencyKey\": \"postman-{{$timestamp}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{backendUrl}}/api/payments",
+        "description": "Known incomplete endpoint: a new payment currently returns 501 until customer/catalog, fee, fraud and biller integration are composed into the HTTP request path. This request asserts that known status so the collection reports the gap clearly."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('New payment endpoint currently reports the documented 501 gap', function () {", "  pm.response.to.have.status(501);", "});", "pm.test('Response identifies the endpoint as not implemented', function () {", "  pm.expect(pm.response.json().error).to.eql('NOT_IMPLEMENTED');", "});"] } }]
+    }
+  ]
+}
