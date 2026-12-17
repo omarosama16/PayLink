@@ -23,7 +23,9 @@ public class PaymentMapper {
             entity.getCurrentState(),
             transitions,
             entity.getCreatedAt(),
-            entity.getOutcomeReason()
+            entity.getOutcomeReason(),
+            entity.getAccountReference(),
+            entity.getAccountFields()
         );
     }
 
@@ -52,6 +54,8 @@ public class PaymentMapper {
             walletId,
             serviceId,
             agentId,
+            payment.getAccountReference(),
+            payment.getAccountFields(),
             payment.getAmount(),
             payment.getFee(),
             payment.getTotalAmount(),

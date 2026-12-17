@@ -8,10 +8,10 @@ public interface RefundService {
     Refund request(UUID paymentId, UUID customerId, String reason);
 
     /** Approve once and atomically refund the total and reverse any agent commission. */
-    Refund approve(UUID refundId, UUID supportId);
+    Refund approve(UUID refundId, UUID supportId, String actorRole);
 
     /** Reject a pending request and persist the support decision. */
-    Refund reject(UUID refundId, UUID supportId);
+    Refund reject(UUID refundId, UUID supportId, String actorRole);
 
     /** Load a refund request or raise the standard not-found exception. */
     Refund getRefund(UUID refundId);

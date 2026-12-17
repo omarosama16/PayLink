@@ -6,5 +6,10 @@ import java.time.Instant;
 public record BillerCallback(
     String paymentReference,
     PaymentState state,
-    Instant occurredAt
-) {}
+    Instant occurredAt,
+    String message
+) {
+    public BillerCallback(String paymentReference, PaymentState state, Instant occurredAt) {
+        this(paymentReference, state, occurredAt, null);
+    }
+}

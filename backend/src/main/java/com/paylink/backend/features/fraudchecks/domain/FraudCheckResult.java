@@ -1,3 +1,7 @@
 package com.paylink.backend.features.fraudchecks.domain;
 
-public record FraudCheckResult(boolean allowed, String reason) {}
+import java.time.Duration;
+
+public record FraudCheckResult(boolean allowed, String reason, Duration accountBlockDuration) {
+    public FraudCheckResult(boolean allowed, String reason) { this(allowed, reason, null); }
+}

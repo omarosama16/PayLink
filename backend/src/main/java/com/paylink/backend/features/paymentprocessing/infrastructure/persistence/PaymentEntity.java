@@ -11,9 +11,14 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Map;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import lombok.Getter;
 
 @Entity
 @Table(name = "payments")
+@Getter
 public class PaymentEntity {
     @Id
     private UUID id;
@@ -35,6 +40,13 @@ public class PaymentEntity {
 
     @Column(name = "agent_id")
     private UUID agentId;
+
+    @Column(name = "account_reference", nullable = false, length = 150)
+    private String accountReference;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "account_fields", nullable = false, columnDefinition = "jsonb")
+    private Map<String, String> accountFields;
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
@@ -71,6 +83,8 @@ public class PaymentEntity {
         UUID walletId,
         UUID serviceId,
         UUID agentId,
+        String accountReference,
+        Map<String, String> accountFields,
         BigDecimal amount,
         BigDecimal fee,
         BigDecimal totalAmount,
@@ -86,6 +100,8 @@ public class PaymentEntity {
         this.walletId = walletId;
         this.serviceId = serviceId;
         this.agentId = agentId;
+        this.accountReference = accountReference;
+        this.accountFields = accountFields;
         this.amount = amount;
         this.fee = fee;
         this.totalAmount = totalAmount;
@@ -94,22 +110,6 @@ public class PaymentEntity {
         this.updatedAt = updatedAt;
         this.retryCount = retryCount;
     }
-
-    public UUID getId() { return id; }
-    public String getReference() { return reference; }
-    public String getIdempotencyKey() { return idempotencyKey; }
-    public BigDecimal getAmount() { return amount; }
-    public BigDecimal getFee() { return fee; }
-    public BigDecimal getTotalAmount() { return totalAmount; }
-    public PaymentState getCurrentState() { return currentState; }
-    public Instant getCreatedAt() { return createdAt; }
-    public UUID getCustomerId() { return customerId; }
-    public UUID getWalletId() { return walletId; }
-    public UUID getServiceId() { return serviceId; }
-    public UUID getAgentId() { return agentId; }
-    public Instant getUpdatedAt() { return updatedAt; }
-    public int getRetryCount() { return retryCount; }
-    public String getOutcomeReason() { return outcomeReason; }
 
     public void update(Payment payment) {
         currentState = payment.getCurrentState();

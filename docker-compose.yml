@@ -4,9 +4,9 @@ services:
     container_name: paylink-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: paylink
-      POSTGRES_USER: paylink
-      POSTGRES_PASSWORD: paylink_dev_password
+      POSTGRES_DB: ${POSTGRES_DB:-paylink}
+      POSTGRES_USER: ${POSTGRES_USER:-paylink}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink_dev_password}
     ports:
       - "5432:5432"
     volumes:
@@ -24,9 +24,14 @@ services:
     container_name: paylink-backend
     restart: unless-stopped
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/paylink
-      SPRING_DATASOURCE_USERNAME: paylink
-      SPRING_DATASOURCE_PASSWORD: paylink_dev_password
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-paylink}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-paylink}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-paylink_dev_password}
+      PAYLINK_ADMIN_PASSWORD: ${PAYLINK_ADMIN_PASSWORD:-local-admin-change-this}
+      PAYLINK_ADMIN_USERNAME: ${PAYLINK_ADMIN_USERNAME:-admin}
+      PAYLINK_SUPPORT_PASSWORD: ${PAYLINK_SUPPORT_PASSWORD:-local-support-change-this}
+      PAYLINK_SUPPORT_USERNAME: ${PAYLINK_SUPPORT_USERNAME:-support}
+      PAYLINK_TOPUPNET_CALLBACK_SECRET: ${PAYLINK_TOPUPNET_CALLBACK_SECRET:-local-dev-topup-secret}
     ports:
       - "8080:8080"
     depends_on:

@@ -17,7 +17,7 @@ public class NotificationMapper {
             entity.getTemplate(),
             entity.getStatus(),
             entity.getRetryCount(),
-            entity.getCreatedAt()
+            entity.getCreatedAt(), entity.getNextAttemptAt(), entity.getFailureReason(), entity.getProviderMessageId()
         );
     }
 
@@ -32,7 +32,7 @@ public class NotificationMapper {
             notification.template(),
             notification.status(),
             notification.retryCount(),
-            notification.createdAt()
+            notification.createdAt(), notification.nextAttemptAt(), notification.failureReason(), notification.providerMessageId()
         );
     }
 }

@@ -49,7 +49,7 @@ public class RefundWorkflowService implements RefundService {
 
     @Override
     @Transactional
-    public Refund approve(UUID refundId, UUID supportId) {
+    public Refund approve(UUID refundId, UUID supportId, String actorRole) {
         RefundEntity entity = getForUpdate(refundId);
         Refund approved = toDomain(entity).approve(supportId, Instant.now());
         PaymentEntity payment = payments.findById(entity.getPaymentId())
@@ -67,18 +67,18 @@ public class RefundWorkflowService implements RefundService {
         }
         Refund completed = approved.markCompleted();
         entity.update(completed);
-        audit.record(new AuditLog(UUID.randomUUID(), supportId, "SUPPORT", "REFUND_APPROVED", "Refund",
+        audit.record(new AuditLog(UUID.randomUUID(), supportId, actorRole, "REFUND_APPROVED", "Refund",
             refundId, "Approved full refund for payment " + payment.getReference(), Instant.now()));
         return completed;
     }
 
     @Override
     @Transactional
-    public Refund reject(UUID refundId, UUID supportId) {
+    public Refund reject(UUID refundId, UUID supportId, String actorRole) {
         RefundEntity entity = getForUpdate(refundId);
         Refund rejected = toDomain(entity).reject(supportId, Instant.now());
         entity.update(rejected);
-        audit.record(new AuditLog(UUID.randomUUID(), supportId, "SUPPORT", "REFUND_REJECTED", "Refund",
+        audit.record(new AuditLog(UUID.randomUUID(), supportId, actorRole, "REFUND_REJECTED", "Refund",
             refundId, "Rejected refund request: " + rejected.reason(), Instant.now()));
         return rejected;
     }

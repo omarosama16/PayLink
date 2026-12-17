@@ -11,4 +11,6 @@ public record ReconciliationReport(
     int unmatchedCount,
     int discrepancyCount,
     List<ReconciliationDiscrepancy> discrepancies
-) {}
+) {
+    public ReconciliationReport { discrepancies = List.copyOf(discrepancies); }
+}

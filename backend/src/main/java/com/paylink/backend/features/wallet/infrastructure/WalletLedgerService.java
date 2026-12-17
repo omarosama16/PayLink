@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WalletLedgerService implements WalletService {
+    private static final UUID REVENUE_CUSTOMER_ID = UUID.fromString("00000000-0000-0000-0000-000000000099");
     private final WalletJpaRepository wallets;
     private final LedgerEntryJpaRepository ledger;
     private final AuditRecorder audit;
@@ -28,6 +29,14 @@ public class WalletLedgerService implements WalletService {
         this.wallets = wallets;
         this.ledger = ledger;
         this.audit = audit;
+    }
+
+    @Override
+    @Transactional
+    public void provisionWallet(UUID customerId) {
+        if (customerId == null) throw new IllegalArgumentException("Customer ID is required");
+        if (wallets.findByCustomerId(customerId).isPresent()) return;
+        wallets.save(new WalletEntity(UUID.randomUUID(), customerId, "EGP"));
     }
 
     @Override
@@ -82,6 +91,23 @@ public class WalletLedgerService implements WalletService {
 
     @Override
     @Transactional
+    public LedgerEntry recordFeeIncome(BigDecimal amount, String reference) {
+        WalletEntity revenueWallet = wallets.findByCustomerIdForUpdate(REVENUE_CUSTOMER_ID)
+            .orElseThrow(() -> new ResourceNotFoundException("Platform revenue wallet is not configured"));
+        if (ledger.existsByWalletIdAndReferenceAndType(revenueWallet.getId(), reference, LedgerEntryType.FEE_INCOME))
+            return ledger.findAllByWalletIdOrderByCreatedAtAsc(revenueWallet.getId()).stream()
+                .filter(entry -> entry.getType() == LedgerEntryType.FEE_INCOME && entry.getReference().equals(reference))
+                .findFirst().map(entry -> new LedgerEntry(entry.getId(), entry.getType(), entry.getAmount(), entry.getReference(), entry.getCreatedAt()))
+                .orElseThrow();
+        Wallet domain = toDomain(revenueWallet);
+        LedgerEntry entry = domain.recordFeeIncome(amount, reference);
+        ledger.save(new LedgerEntryEntity(entry.id(), revenueWallet.getId(), entry.type(), entry.amount(), entry.reference(), entry.createdAt()));
+        auditMovement(REVENUE_CUSTOMER_ID, "SYSTEM", entry);
+        return entry;
+    }
+
+    @Override
+    @Transactional
     public LedgerEntry reverseCommission(UUID agentId, BigDecimal amount, String reference) {
         return reverseCommission(agentId, amount, reference, agentId);
     }
@@ -111,7 +137,7 @@ public class WalletLedgerService implements WalletService {
             .orElseThrow(() -> new ResourceNotFoundException("Wallet not found for customer " + customerId));
         if (type == LedgerEntryType.TOP_UP && ledger.existsByWalletIdAndReferenceAndType(walletEntity.getId(), reference, type))
             throw new IllegalStateException("Wallet reference has already been processed");
-        if ((type == LedgerEntryType.REFUND || type == LedgerEntryType.COMMISSION)
+        if ((type == LedgerEntryType.REFUND || type == LedgerEntryType.COMMISSION || type == LedgerEntryType.FEE_INCOME)
             && ledger.existsByWalletIdAndReferenceAndType(walletEntity.getId(), reference, type))
             throw new IllegalStateException("Wallet reference has already been processed");
 

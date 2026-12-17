@@ -44,6 +44,10 @@ public class NotificationEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "next_attempt_at") private Instant nextAttemptAt;
+    @Column(name = "failure_reason", length = 500) private String failureReason;
+    @Column(name = "provider_message_id", length = 150) private String providerMessageId;
+
     protected NotificationEntity() {}
 
     public NotificationEntity(
@@ -57,6 +61,13 @@ public class NotificationEntity {
         int retryCount,
         Instant createdAt
     ) {
+        this(id, customerId, paymentId, channel, recipient, template, status, retryCount,
+            createdAt, createdAt, null, null);
+    }
+
+    public NotificationEntity(UUID id, UUID customerId, UUID paymentId, NotificationChannel channel,
+        String recipient, String template, NotificationStatus status, int retryCount, Instant createdAt,
+        Instant nextAttemptAt, String failureReason, String providerMessageId) {
         this.id = id;
         this.customerId = customerId;
         this.paymentId = paymentId;
@@ -66,6 +77,9 @@ public class NotificationEntity {
         this.status = status;
         this.retryCount = retryCount;
         this.createdAt = createdAt;
+        this.nextAttemptAt = nextAttemptAt;
+        this.failureReason = failureReason;
+        this.providerMessageId = providerMessageId;
     }
 
     public UUID getId() { return id; }
@@ -77,4 +91,7 @@ public class NotificationEntity {
     public NotificationStatus getStatus() { return status; }
     public int getRetryCount() { return retryCount; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getNextAttemptAt() { return nextAttemptAt; }
+    public String getFailureReason() { return failureReason; }
+    public String getProviderMessageId() { return providerMessageId; }
 }

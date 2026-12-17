@@ -7,24 +7,9 @@ import com.paylink.backend.features.billercatalog.domain.BillerService;
 import com.paylink.backend.features.paymentprocessing.domain.Payment;
 import com.paylink.backend.features.paymentprocessing.domain.PaymentState;
 import java.util.Map;
+import org.springframework.stereotype.Component;
 
-public class AquaCoAdapter implements BillerAdapter {
-    /** TODO: Map PayLink inquiry fields to AquaCo SOAP and normalize success/error responses. */
-    @Override
-    public BillInquiryResult inquireBill(BillerService service, String accountReference,
-                                         Map<String, String> fields) {
-        throw new UnsupportedOperationException("AquaCo SOAP adapter skeleton");
-    }
-
-    /** TODO: Submit the bill payment through AquaCo and return a normalized result. */
-    @Override
-    public BillerPaymentResult payBill(Payment payment) {
-        throw new UnsupportedOperationException("AquaCo SOAP adapter skeleton");
-    }
-
-    /** TODO: Query AquaCo status and preserve Unknown when the provider cannot confirm an outcome. */
-    @Override
-    public PaymentState queryStatus(String reference) {
-        throw new UnsupportedOperationException("AquaCo SOAP adapter skeleton");
-    }
+@Component
+public class AquaCoAdapter extends AbstractMockBillerAdapter {
+    @Override protected String billerReference(Payment payment) { return "AQUA-" + payment.getReference(); }
 }

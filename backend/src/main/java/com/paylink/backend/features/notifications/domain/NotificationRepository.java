@@ -14,4 +14,6 @@ public interface NotificationRepository {
 
     /** TODO: Find pending notifications eligible for retry processing. */
     List<Notification> findPendingForRetry();
+
+    boolean existsForPayment(UUID paymentId, NotificationChannel channel, String template);
 }

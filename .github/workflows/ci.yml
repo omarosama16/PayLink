@@ -45,8 +45,7 @@ jobs:
           SPRING_DATASOURCE_USERNAME: paylink
           SPRING_DATASOURCE_PASSWORD: paylink_dev_password
         run: |
-          chmod +x ./mvnw
-          ./mvnw clean verify
+          mvn -B clean verify
 
   frontend:
     name: Frontend Lint and Build

@@ -7,7 +7,7 @@ import { Feedback, EmptyState } from "./Feedback";
 import { Icon } from "./Icon";
 import { LedgerTable } from "./LedgerTable";
 
-export function WalletPage({ wallet, customerId, setCustomerId, setWallet }: { wallet: Wallet | null; customerId: string; setCustomerId: (id: string) => void; setWallet: (wallet: Wallet | null) => void }) {
+export function WalletPage({ wallet, customerId, setCustomerId, setWallet, authorization }: { wallet: Wallet | null; customerId: string; setCustomerId: (id: string) => void; setWallet: (wallet: Wallet | null) => void; authorization: string }) {
   const [loading, setLoading] = useState(false);
   const [topUpAmount, setTopUpAmount] = useState("");
   const [topUpLoading, setTopUpLoading] = useState(false);
@@ -19,7 +19,7 @@ export function WalletPage({ wallet, customerId, setCustomerId, setWallet }: { w
     if (!customerId.trim()) { setMessage("Enter a customer ID first."); setError(true); return; }
     setLoading(true); setMessage("");
     try {
-      const response = await fetch(`/backend/api/wallets/${encodeURIComponent(customerId.trim())}`, { cache: "no-store" });
+      const response = await fetch(`/backend/api/wallets/${encodeURIComponent(customerId.trim())}`, { cache: "no-store", headers: authorization ? { Authorization: authorization } : {} });
       if (!response.ok) throw new Error(await readError(response));
       setWallet(await response.json() as Wallet); setMessage("Wallet data refreshed."); setError(false);
     } catch (cause) { setWallet(null); setMessage(cause instanceof Error ? cause.message : "Could not reach the service."); setError(true); }
@@ -33,7 +33,7 @@ export function WalletPage({ wallet, customerId, setCustomerId, setWallet }: { w
     if (!Number.isFinite(amount) || amount < 0.01) { setMessage("Enter an amount greater than zero."); setError(true); return; }
     setTopUpLoading(true); setMessage("");
     try {
-      const response = await fetch(`/backend/api/wallets/${encodeURIComponent(customerId.trim())}/top-ups`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount, reference: `TOPUP-${crypto.randomUUID()}` }) });
+      const response = await fetch(`/backend/api/wallets/${encodeURIComponent(customerId.trim())}/top-ups`, { method: "POST", headers: { "Content-Type": "application/json", ...(authorization ? { Authorization: authorization } : {}) }, body: JSON.stringify({ amount, reference: `TOPUP-${crypto.randomUUID()}` }) });
       if (!response.ok) throw new Error(await readError(response));
       setTopUpAmount(""); setMessage("Top-up recorded successfully."); setError(false);
       await loadWallet();

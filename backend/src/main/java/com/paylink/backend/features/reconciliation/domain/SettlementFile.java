@@ -9,4 +9,11 @@ public record SettlementFile(
     String billerCode,
     LocalDate settlementDate,
     List<SettlementRecord> records
-) {}
+) {
+    public SettlementFile {
+        if (id == null || billerCode == null || billerCode.isBlank() || settlementDate == null || records == null)
+            throw new IllegalArgumentException("Settlement file identifiers, biller, date, and records are required");
+        billerCode = billerCode.trim();
+        records = List.copyOf(records);
+    }
+}

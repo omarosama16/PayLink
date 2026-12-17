@@ -1,0 +1,5 @@
+INSERT INTO customers (id, name, phone, verification_level, blocked, created_at)
+VALUES ('00000000-0000-0000-0000-000000000099', 'PayLink Revenue', '+200000000000', 'VERIFIED', FALSE, CURRENT_TIMESTAMP);
+
+INSERT INTO wallets (id, customer_id, currency, created_at)
+VALUES ('00000000-0000-0000-0000-000000000199', '00000000-0000-0000-0000-000000000099', 'EGP', CURRENT_TIMESTAMP);

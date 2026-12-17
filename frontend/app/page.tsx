@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Icon } from "./components/Icon";
 import { OverviewPage } from "./components/OverviewPage";
 import { PaymentsPage } from "./components/PaymentsPage";
@@ -18,6 +18,16 @@ export default function Home() {
   const [section, setSection] = useState<Section>("overview");
   const [customerId, setCustomerId] = useState("");
   const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [authorization, setAuthorization] = useState("");
+
+  function signIn(event: FormEvent) {
+    event.preventDefault();
+    const bytes = new TextEncoder().encode(`${username}:${password}`);
+    const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+    setAuthorization(`Basic ${btoa(binary)}`);
+  }
 
   return <div className="app-shell" dir="ltr">
     <aside className="sidebar">
@@ -30,11 +40,11 @@ export default function Home() {
       <div className="sidebar-footer"><span className="online-dot" /> Demo workspace <span className="version">v1.0</span></div>
     </aside>
     <main className="main-area" id="home">
-      <header className="topbar"><div className="topbar-title"><span className="mobile-brand">Pay<span>Link</span></span><span className="breadcrumb">Dashboard <Icon name="chevron" size={14} /> <strong>{titles[section]}</strong></span></div><div className="topbar-actions"><span className="today-label">Test workspace</span><button className="icon-button" aria-label="Recent activity"><Icon name="clock" size={18} /></button><span className="user-avatar">M</span></div></header>
+      <header className="topbar"><div className="topbar-title"><span className="mobile-brand">Pay<span>Link</span></span><span className="breadcrumb">Dashboard <Icon name="chevron" size={14} /> <strong>{titles[section]}</strong></span></div><div className="topbar-actions"><form className="credentials-form" onSubmit={signIn}><input aria-label="Account phone or staff username" placeholder="Phone or staff username" value={username} onChange={(event) => setUsername(event.target.value)} /><input aria-label="Password" type="password" placeholder="Password" value={password} onChange={(event) => setPassword(event.target.value)} /><button className="primary-button" type="submit">Sign in</button>{authorization && <button className="icon-button" type="button" onClick={() => setAuthorization("")} aria-label="Sign out">×</button>}</form><span className="user-avatar">{authorization ? username.slice(0, 1).toUpperCase() : "?"}</span></div></header>
       <div className="content-wrap">
         {section === "overview" && <OverviewPage wallet={wallet} navigate={setSection} />}
-        {section === "wallet" && <WalletPage wallet={wallet} customerId={customerId} setCustomerId={setCustomerId} setWallet={setWallet} />}
-        {section === "payments" && <PaymentsPage />}
+        {section === "wallet" && <WalletPage wallet={wallet} customerId={customerId} setCustomerId={setCustomerId} setWallet={setWallet} authorization={authorization} />}
+        {section === "payments" && <PaymentsPage authorization={authorization} />}
         <footer className="main-footer"><span>© 2026 PayLink</span><span><i className="online-dot" /> API connected</span><span>Payments workspace</span></footer>
       </div>
     </main>

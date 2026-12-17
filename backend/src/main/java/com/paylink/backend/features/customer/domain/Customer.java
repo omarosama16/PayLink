@@ -4,19 +4,24 @@ import java.time.Instant;
 import java.util.UUID;
 
 public class Customer {
-    private UUID id;
-    private String name;
-    private String phone;
-    private VerificationLevel verificationLevel;
-    private boolean blocked;
-    private Instant blockedUntil;
+    protected UUID id;
+    protected String name;
+    protected String phone;
+    protected VerificationLevel verificationLevel;
+    protected boolean blocked;
+    protected Instant blockedUntil;
 
-    /** TODO: Construct a new BASIC, unblocked customer with a normalized unique phone number. */
     public static Customer register(String name, String phone) {
-        throw new UnsupportedOperationException("TODO: register customer");
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("Customer name is required");
+        String normalizedPhone = normalizePhone(phone);
+        Customer customer = new Customer();
+        customer.id = UUID.randomUUID();
+        customer.name = name.trim();
+        customer.phone = normalizedPhone;
+        customer.verificationLevel = VerificationLevel.BASIC;
+        return customer;
     }
 
-    /** TODO: Restore persisted customer state without applying new-registration defaults. */
     public static Customer reconstitute(
         UUID id,
         String name,
@@ -25,7 +30,13 @@ public class Customer {
         boolean blocked,
         Instant blockedUntil
     ) {
-        throw new UnsupportedOperationException("TODO: reconstitute customer");
+        if (id == null || verificationLevel == null) throw new IllegalArgumentException("Customer id and verification level are required");
+        Customer customer = register(name, phone);
+        customer.id = id;
+        customer.verificationLevel = verificationLevel;
+        customer.blocked = blocked;
+        customer.blockedUntil = blockedUntil;
+        return customer;
     }
 
     public UUID getId() { return id; }
@@ -33,24 +44,32 @@ public class Customer {
     public String getPhone() { return phone; }
     public VerificationLevel getVerificationLevel() { return verificationLevel; }
     public boolean isBlocked() { return blocked; }
+    public Instant getBlockedUntil() { return blockedUntil; }
 
-    /** TODO: Upgrade BASIC to VERIFIED; do not lower an existing verification level. */
     public void upgradeToVerified() {
-        throw new UnsupportedOperationException("TODO: upgrade customer verification");
+        verificationLevel = VerificationLevel.VERIFIED;
     }
 
-    /** TODO: Apply a support or temporary velocity block with its expiry. */
     public void blockUntil(Instant expiry) {
-        throw new UnsupportedOperationException("TODO: block customer");
+        if (expiry != null && !expiry.isAfter(Instant.now())) throw new IllegalArgumentException("Block expiry must be in the future");
+        blocked = true;
+        blockedUntil = expiry;
     }
 
-    /** TODO: Clear a block after support unblocks the customer or its expiry has passed. */
     public void unblock() {
-        throw new UnsupportedOperationException("TODO: unblock customer");
+        blocked = false;
+        blockedUntil = null;
     }
 
-    /** TODO: Treat an expired temporary block as inactive without mutating persisted history. */
     public boolean isBlockedAt(Instant now) {
-        throw new UnsupportedOperationException("TODO: evaluate customer block expiry");
+        if (now == null) throw new IllegalArgumentException("Evaluation time is required");
+        return blocked && (blockedUntil == null || blockedUntil.isAfter(now));
+    }
+
+    private static String normalizePhone(String phone) {
+        if (phone == null || phone.isBlank()) throw new IllegalArgumentException("Customer phone is required");
+        String normalized = phone.replaceAll("[\\s()-]", "");
+        if (!normalized.matches("\\+?[0-9]{7,15}")) throw new IllegalArgumentException("Customer phone must contain 7 to 15 digits");
+        return normalized;
     }
 }

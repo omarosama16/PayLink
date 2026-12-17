@@ -2,30 +2,34 @@ package com.paylink.backend.features.paymentprocessing.application;
 
 import com.paylink.backend.features.audit.application.AuditRecorder;
 import com.paylink.backend.features.audit.domain.AuditLog;
+import com.paylink.backend.features.agentcommission.application.CommissionCalculator;
+import com.paylink.backend.features.notifications.application.PaymentOutcomeEvent;
 import com.paylink.backend.features.billercatalog.domain.BillerService;
 import com.paylink.backend.features.billerintegration.domain.BillerAdapter;
 import com.paylink.backend.features.billerintegration.domain.BillerPaymentResult;
 import com.paylink.backend.features.customer.domain.Customer;
+import com.paylink.backend.features.customer.application.CustomerService;
 import com.paylink.backend.features.fraudchecks.domain.FraudCheckHandler;
 import com.paylink.backend.features.fraudchecks.domain.FraudCheckResult;
 import com.paylink.backend.features.paymentprocessing.domain.Payment;
 import com.paylink.backend.features.paymentprocessing.domain.PaymentState;
 import com.paylink.backend.features.paymentprocessing.domain.PaymentTransition;
 import com.paylink.backend.features.paymentprocessing.infrastructure.persistence.PaymentJpaRepository;
+import com.paylink.backend.features.paymentprocessing.application.port.PaymentLockRepository;
 import com.paylink.backend.features.paymentprocessing.infrastructure.persistence.PaymentMapper;
 import com.paylink.backend.features.paymentprocessing.infrastructure.persistence.PaymentTransitionJpaRepository;
 import com.paylink.backend.features.wallet.application.WalletService;
-import com.paylink.backend.shared.exception.FeatureNotImplementedException;
 import com.paylink.backend.shared.exception.ResourceNotFoundException;
 import java.math.BigDecimal;
-import java.util.List;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.ResourceAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 @Service
 public class PaymentService implements PaymentOrchestrator {
@@ -34,41 +38,41 @@ public class PaymentService implements PaymentOrchestrator {
     private final PaymentMapper mapper;
     private final WalletService wallets;
     private final TransactionTemplate transactionTemplate;
-    private final JdbcTemplate jdbc;
+    private final PaymentLockRepository paymentLocks;
+    private final CustomerService customers;
     private final AuditRecorder audit;
+    private final CommissionCalculator commissions;
+    private final ApplicationEventPublisher events;
 
     public PaymentService(PaymentJpaRepository payments, PaymentTransitionJpaRepository transitions,
                           PaymentMapper mapper, WalletService wallets,
                           org.springframework.transaction.PlatformTransactionManager transactionManager,
-                          JdbcTemplate jdbc, AuditRecorder audit) {
+                          PaymentLockRepository paymentLocks, CustomerService customers, AuditRecorder audit,
+                          CommissionCalculator commissions, ApplicationEventPublisher events) {
         this.payments = payments;
         this.transitions = transitions;
         this.mapper = mapper;
         this.wallets = wallets;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.jdbc = jdbc;
+        this.paymentLocks = paymentLocks;
+        this.customers = customers;
         this.audit = audit;
+        this.commissions = commissions;
+        this.events = events;
     }
 
-    /** Resolve a duplicate idempotency request to its original payment result. */
-    public Payment createPayment(CreatePaymentCommand command) {
-        if (command == null) throw new IllegalArgumentException("Payment command is required");
-        if (command.customerId() == null || command.serviceId() == null || command.amount() == null
-            || command.amount().signum() <= 0 || command.idempotencyKey() == null || command.idempotencyKey().isBlank())
-            throw new IllegalArgumentException("Customer, service, positive amount, and idempotency key are required");
-        if (command.idempotencyKey() != null && !command.idempotencyKey().isBlank()) {
-            var existing = payments.findByIdempotencyKey(command.idempotencyKey().trim());
-            if (existing.isPresent()) {
-                var original = existing.get();
-                if (!original.getCustomerId().equals(command.customerId())
-                    || !original.getServiceId().equals(command.serviceId())
-                    || original.getAmount().compareTo(command.amount()) != 0) {
-                    throw new IllegalArgumentException("Idempotency key was already used for a different payment request");
-                }
-                return load(original);
-            }
-        }
-        throw new FeatureNotImplementedException("Payment creation");
+    @Transactional(readOnly = true)
+    public java.util.Optional<Payment> findExistingPayment(CreatePaymentCommand command) {
+        if (command == null || command.idempotencyKey() == null || command.idempotencyKey().isBlank())
+            return java.util.Optional.empty();
+        return payments.findByIdempotencyKey(command.idempotencyKey().trim()).map(entity -> {
+            if (!entity.getCustomerId().equals(command.customerId()) || !entity.getServiceId().equals(command.serviceId())
+                || entity.getAmount().compareTo(command.amount()) != 0
+                || !java.util.Objects.equals(entity.getAccountReference(), command.accountReference())
+                || !java.util.Objects.equals(entity.getAccountFields(), command.fields()))
+                throw new IllegalArgumentException("Idempotency key was already used for a different payment request");
+            return load(entity);
+        });
     }
 
     /** Load the payment and its full transition history by public reference. */
@@ -85,23 +89,16 @@ public class PaymentService implements PaymentOrchestrator {
         return mapper.toDomain(entity, history);
     }
 
-    /** Initiate a payment after its fee/configuration and wallet context have been resolved. */
-    @Override
-    public Payment initiatePayment(
-        Customer customer,
-        BillerService service,
-        BigDecimal amount,
-        String idempotencyKey
-    ) {
-        if (customer == null || service == null || amount == null || amount.signum() <= 0
-            || idempotencyKey == null || idempotencyKey.isBlank())
-            throw new IllegalArgumentException("Customer, service, positive amount, and idempotency key are required");
-        throw new FeatureNotImplementedException("Payment initiation requires fee, wallet, and fraud-check providers");
+    @Transactional
+    public Payment initiatePayment(Customer customer, BillerService service, UUID walletId, BigDecimal amount,
+                                   BigDecimal fee, String idempotencyKey, UUID agentId) {
+        return initiatePayment(customer, service, walletId, amount, fee, idempotencyKey, agentId, null, Map.of());
     }
 
     @Transactional
     public Payment initiatePayment(Customer customer, BillerService service, UUID walletId, BigDecimal amount,
-                                   BigDecimal fee, String idempotencyKey, UUID agentId) {
+                                   BigDecimal fee, String idempotencyKey, UUID agentId, String accountReference,
+                                   Map<String, String> accountFields) {
         if (customer == null || customer.getId() == null || service == null || service.id() == null || walletId == null)
             throw new IllegalArgumentException("Customer, service, and wallet are required");
         if (!service.active()) throw new IllegalStateException("Service is inactive");
@@ -114,20 +111,17 @@ public class PaymentService implements PaymentOrchestrator {
         if (existing.isPresent()) {
             var row = existing.get();
             if (!row.getCustomerId().equals(customer.getId()) || !row.getServiceId().equals(service.id())
-                || row.getAmount().compareTo(amount) != 0)
+                || row.getAmount().compareTo(amount) != 0
+                || !java.util.Objects.equals(row.getAccountReference(), accountReference)
+                || !java.util.Objects.equals(row.getAccountFields(), accountFields))
                 throw new IllegalArgumentException("Idempotency key was already used for a different payment request");
             return load(row);
         }
         Instant now = Instant.now();
-        Payment payment = Payment.initiate(UUID.randomUUID(), "PL-" + UUID.randomUUID(), key, amount, fee, now);
+        Payment payment = Payment.initiate(UUID.randomUUID(), "PL-" + UUID.randomUUID(), key, amount, fee,
+            accountReference, accountFields, now);
         payments.save(mapper.toEntity(payment, customer.getId(), walletId, service.id(), agentId));
         return payment;
-    }
-
-    /** Run a payment after its integration adapter has been selected. */
-    @Override
-    public Payment processPayment(Payment payment) {
-        throw new FeatureNotImplementedException("Payment processing requires configured biller adapters");
     }
 
     public Payment processPayment(String reference, Customer customer,
@@ -142,6 +136,9 @@ public class PaymentService implements PaymentOrchestrator {
             result = adapter.payBill(prepared);
         } catch (ResourceAccessException timeoutOrConnectionFailure) {
             return markUnknown(reference);
+        } catch (RuntimeException uncertainBillerFailure) {
+            // Once a request may have reached the provider, keep the hold until status is confirmed.
+            return markUnknown(reference);
         }
         if (result == null || result.state() == null) return markUnknown(reference);
         return switch (result.state()) {
@@ -154,12 +151,25 @@ public class PaymentService implements PaymentOrchestrator {
     public Payment createAndProcessPayment(CreatePaymentCommand command, Customer customer,
                                            BillerService service, UUID walletId, BigDecimal fee, UUID agentId,
                                            FraudCheckHandler fraudChecks, BillerAdapter adapter) {
-        if (command == null || customer == null || service == null || fraudChecks == null || adapter == null)
+        return createAndProcessPayment(command, customer, service, walletId, fee, agentId, fraudChecks, adapter,
+            command == null ? null : command.accountReference(), command == null ? Map.of() : command.fields());
+    }
+
+    public Payment createAndProcessPayment(CreatePaymentCommand command, Customer customer,
+                                           BillerService service, UUID walletId, BigDecimal fee, UUID agentId,
+                                           FraudCheckHandler fraudChecks, BillerAdapter adapter,
+                                           String accountReference, Map<String, String> accountFields) {
+        if (command == null || customer == null || service == null || fraudChecks == null || adapter == null
+            || accountReference == null || accountReference.isBlank())
             throw new IllegalArgumentException("Payment request and resolved payment dependencies are required");
         if (!customer.getId().equals(command.customerId()) || !service.id().equals(command.serviceId()))
             throw new IllegalArgumentException("Resolved customer or service does not match the request");
+        for (String field : service.requiredFields()) {
+            if (accountFields.get(field) == null || accountFields.get(field).isBlank())
+                throw new IllegalArgumentException("Required account field is missing: " + field);
+        }
         Payment payment = transactionTemplate.execute(status -> initiatePayment(customer, service, walletId,
-            command.amount(), fee, command.idempotencyKey(), agentId));
+            command.amount(), fee, command.idempotencyKey(), agentId, accountReference, accountFields));
         if (payment.getCurrentState() == PaymentState.Initiated)
             return processPayment(payment.getReference(), customer, fraudChecks, adapter);
         return payment;
@@ -174,7 +184,15 @@ public class PaymentService implements PaymentOrchestrator {
         var wallet = wallets.getWallet(customer.getId());
         FraudCheckResult result = fraudChecks.check(payment, customer, wallet);
         if (!result.allowed()) {
+            if (result.accountBlockDuration() != null)
+                customers.blockForVelocity(customer.getId(), Instant.now().plus(result.accountBlockDuration()));
             PaymentTransition rejected = payment.reject(result.reason());
+            persistTransition(entity.getId(), rejected);
+            entity.update(payment);
+            return new Preparation(payment, false);
+        }
+        if (wallet.getAvailableBalance().compareTo(payment.getTotalAmount()) < 0) {
+            PaymentTransition rejected = payment.reject("Insufficient wallet balance");
             persistTransition(entity.getId(), rejected);
             entity.update(payment);
             return new Preparation(payment, false);
@@ -194,8 +212,18 @@ public class PaymentService implements PaymentOrchestrator {
         return resolveBillerOutcome(paymentReference, state, null);
     }
 
+    @Override
+    public Payment handlePaymentCallback(String paymentReference, PaymentState state, String reason) {
+        return resolveBillerOutcome(paymentReference, state, reason);
+    }
+
     public Payment resolveBillerOutcome(String paymentReference, PaymentState outcome, String reason) {
-        return transactionTemplate.execute(status -> applyBillerOutcome(paymentReference, outcome, reason));
+        Payment payment = transactionTemplate.execute(status -> applyBillerOutcome(paymentReference, outcome, reason));
+        if (payment != null && payment.getCurrentState() == PaymentState.Completed)
+            events.publishEvent(new PaymentOutcomeEvent(payment, true));
+        else if (payment != null && payment.getCurrentState() == PaymentState.Refunded)
+            events.publishEvent(new PaymentOutcomeEvent(payment, false));
+        return payment;
     }
 
     private Payment applyBillerOutcome(String paymentReference, PaymentState outcome, String reason) {
@@ -215,6 +243,8 @@ public class PaymentService implements PaymentOrchestrator {
             if (transition == null) return payment;
             wallets.captureHold(entity.getCustomerId(), payment.getTotalAmount(), payment.getReference());
             persistTransition(entity.getId(), transition);
+            if (payment.getFee().signum() > 0) wallets.recordFeeIncome(payment.getFee(), payment.getReference());
+            commissions.creditOnCompletion(payment, entity.getAgentId());
         } else if (outcome == PaymentState.Failed) {
             PaymentTransition failed = payment.fail(reason == null || reason.isBlank() ? "Biller refused the payment" : reason);
             if (failed == null) return payment;
@@ -265,13 +295,6 @@ public class PaymentService implements PaymentOrchestrator {
     }
 
     private void acquireIdempotencyLock(String key) {
-        jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
-            try (var statement = connection.prepareStatement("select pg_advisory_xact_lock(?, ?)")) {
-                statement.setInt(1, key.hashCode());
-                statement.setInt(2, key.length());
-                statement.execute();
-            }
-            return null;
-        });
+        paymentLocks.acquireIdempotencyLock(key);
     }
 }

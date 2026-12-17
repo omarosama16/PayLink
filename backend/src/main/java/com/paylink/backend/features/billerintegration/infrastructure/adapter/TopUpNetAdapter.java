@@ -1,36 +1,38 @@
 package com.paylink.backend.features.billerintegration.infrastructure.adapter;
 
-import com.paylink.backend.features.billinquiry.domain.BillInquiryResult;
-import com.paylink.backend.features.billerintegration.domain.BillerAdapter;
 import com.paylink.backend.features.billerintegration.domain.BillerCallback;
 import com.paylink.backend.features.billerintegration.domain.BillerPaymentResult;
-import com.paylink.backend.features.billercatalog.domain.BillerService;
+import com.paylink.backend.features.paymentprocessing.application.PaymentOrchestrator;
 import com.paylink.backend.features.paymentprocessing.domain.Payment;
 import com.paylink.backend.features.paymentprocessing.domain.PaymentState;
-import java.util.Map;
+import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.springframework.stereotype.Component;
 
-public class TopUpNetAdapter implements BillerAdapter {
-    /** TODO: Map PayLink inquiry fields to TopUpNet and normalize success/error responses. */
-    @Override
-    public BillInquiryResult inquireBill(BillerService service, String accountReference,
-                                         Map<String, String> fields) {
-        throw new UnsupportedOperationException("TopUpNet adapter skeleton");
-    }
+@Component
+public class TopUpNetAdapter extends AbstractMockBillerAdapter {
+    private final PaymentOrchestrator payments;
 
-    /** TODO: Submit the top-up through TopUpNet with a stable idempotency reference. */
+    public TopUpNetAdapter(PaymentOrchestrator payments) { this.payments = payments; }
+
     @Override
     public BillerPaymentResult payBill(Payment payment) {
-        throw new UnsupportedOperationException("TopUpNet adapter skeleton");
+        BillerPaymentResult result = super.payBill(payment);
+        setOutcome(payment.getReference(), PaymentState.Unknown);
+        CompletableFuture.delayedExecutor(2, TimeUnit.SECONDS).execute(() -> {
+            setOutcome(payment.getReference(), result.state());
+            handleCallback(new BillerCallback(payment.getReference(), result.state(), Instant.now(), result.message()));
+        });
+        return new BillerPaymentResult(result.billerReference(), PaymentState.Unknown, "Accepted for asynchronous processing");
     }
 
-    /** TODO: Query TopUpNet status and preserve Unknown when the provider cannot confirm an outcome. */
-    @Override
-    public PaymentState queryStatus(String reference) {
-        throw new UnsupportedOperationException("TopUpNet adapter skeleton");
-    }
-
-    /** TODO: Authenticate, validate and deduplicate callbacks before forwarding the outcome to payment processing. */
     public void handleCallback(BillerCallback callback) {
-        throw new UnsupportedOperationException("TopUpNet callback skeleton");
+        if (callback == null || callback.paymentReference() == null || callback.paymentReference().isBlank()
+            || (callback.state() != PaymentState.Completed && callback.state() != PaymentState.Failed))
+            throw new IllegalArgumentException("A valid final TopUpNet callback is required");
+        payments.handlePaymentCallback(callback.paymentReference(), callback.state(), callback.message());
     }
+
+    @Override protected String billerReference(Payment payment) { return "TOPUP-" + payment.getReference(); }
 }
