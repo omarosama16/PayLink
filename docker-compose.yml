@@ -37,8 +37,12 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        BACKEND_URL: http://backend:8080
     container_name: paylink-frontend
     restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8080
     ports:
       - "3000:3000"
     depends_on:

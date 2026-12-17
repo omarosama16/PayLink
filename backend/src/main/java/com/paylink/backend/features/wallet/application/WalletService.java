@@ -6,14 +6,19 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 public interface WalletService {
-    /** TODO: Load the customer's wallet and expose its derived balance and ledger history. */
+    /** Load the customer's wallet with a ledger-derived balance and history. */
     Wallet getWallet(UUID customerId);
-    /** TODO: Simulate the selected top-up source and append a credit only on success. */
+    /** Append a successful simulated top-up. */
     LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference);
-    /** TODO: Place a concurrency-safe hold in the same transaction as payment initiation. */
+    /** Place a concurrency-safe hold. */
     LedgerEntry hold(UUID customerId, BigDecimal amount, String reference);
-    /** TODO: Release a payment hold once after a confirmed biller failure. */
+    /** Release a payment hold after confirmed biller failure. */
     LedgerEntry releaseHold(UUID customerId, BigDecimal amount, String reference);
-    /** TODO: Capture a payment hold once after a confirmed biller success. */
+    /** Capture a payment hold after confirmed biller success. */
     LedgerEntry captureHold(UUID customerId, BigDecimal amount, String reference);
+    LedgerEntry refund(UUID customerId, BigDecimal amount, String reference);
+    LedgerEntry refundForApprovedRequest(UUID customerId, BigDecimal amount, String reference, UUID supportId);
+    LedgerEntry creditCommission(UUID agentId, BigDecimal amount, String reference);
+    LedgerEntry reverseCommission(UUID agentId, BigDecimal amount, String reference);
+    LedgerEntry reverseCommission(UUID agentId, BigDecimal amount, String reference, UUID supportId);
 }
