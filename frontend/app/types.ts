@@ -1,7 +1,7 @@
 export type LedgerEntry = { id: string; type: string; amount: number; reference: string; createdAt: string };
 export type Wallet = { id: string; currency: string; availableBalance: number; heldBalance: number; entries: LedgerEntry[] };
 export type PaymentTransition = { id: string; fromState: string | null; toState: string; event: string; occurredAt: string };
-export type Payment = { reference: string; state: string; amount: number; fee: number; totalAmount: number; history: PaymentTransition[]; outcomeReason: string | null };
+export type Payment = { id: string; reference: string; state: string; amount: number; fee: number; totalAmount: number; history: PaymentTransition[]; outcomeReason: string | null };
 export type Section = "overview" | "wallet" | "payments";
 
 export const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "EGP", maximumFractionDigits: 2 });

@@ -5,10 +5,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.util.Map;
 
 public record CreatePaymentRequest(
     @NotNull UUID customerId,
     @NotNull UUID serviceId,
     @NotNull @DecimalMin("5.00") BigDecimal amount,
-    @NotBlank String idempotencyKey
+    @NotBlank String idempotencyKey,
+    @NotBlank String accountReference,
+    Map<String, String> fields,
+    String agentTerminalId
 ) {}

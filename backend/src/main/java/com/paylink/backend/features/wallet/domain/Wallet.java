@@ -37,6 +37,10 @@ public class Wallet {
         return append(LedgerEntryType.COMMISSION, amount, reference);
     }
 
+    public LedgerEntry recordFeeIncome(BigDecimal amount, String reference) {
+        return append(LedgerEntryType.FEE_INCOME, amount, reference);
+    }
+
     public LedgerEntry reverseCommission(BigDecimal amount, String reference) {
         validateAmount(amount);
         if (getAvailableBalance().compareTo(amount) < 0)

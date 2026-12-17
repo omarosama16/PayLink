@@ -2,32 +2,24 @@ package com.paylink.backend.features.notifications.application;
 
 import com.paylink.backend.features.notifications.domain.PaymentEventListener;
 import com.paylink.backend.features.paymentprocessing.domain.Payment;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
-/** Concrete Observer that forwards payment outcomes to notification use cases. */
+@Component
 public class NotificationEventListener implements PaymentEventListener {
-    private final NotificationService notificationService;
+    private final NotificationService notifications;
 
-    /** TODO: Inject the application service or an asynchronous event publisher. */
-    public NotificationEventListener(NotificationService notificationService) {
-        this.notificationService = notificationService;
+    public NotificationEventListener(NotificationService notifications) { this.notifications = notifications; }
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOutcome(PaymentOutcomeEvent event) {
+        if (event.completed()) notifications.notifyPaymentCompleted(event.payment());
+        else notifications.notifyPaymentFailed(event.payment());
     }
 
-    /**
-     * TODO: Publish the completion event asynchronously after the payment
-     * transaction commits. Provider failures must not propagate into payment flow.
-     */
-    @Override
-    public void onPaymentCompleted(Payment payment) {
-        notificationService.notifyPaymentCompleted(payment);
-    }
-
-    /**
-     * TODO: Publish the failure event asynchronously after payment and wallet
-     * release commit. Include a clear failure reason; the current Payment contract
-     * does not yet expose one.
-     */
-    @Override
-    public void onPaymentFailed(Payment payment) {
-        notificationService.notifyPaymentFailed(payment);
-    }
+    @Override public void onPaymentCompleted(Payment payment) { notifications.notifyPaymentCompleted(payment); }
+    @Override public void onPaymentFailed(Payment payment) { notifications.notifyPaymentFailed(payment); }
 }

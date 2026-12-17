@@ -6,6 +6,8 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 public interface WalletService {
+    /** Provision one empty EGP wallet for a newly registered customer or agent. */
+    void provisionWallet(UUID customerId);
     /** Load the customer's wallet with a ledger-derived balance and history. */
     Wallet getWallet(UUID customerId);
     /** Append a successful simulated top-up. */
@@ -19,6 +21,7 @@ public interface WalletService {
     LedgerEntry refund(UUID customerId, BigDecimal amount, String reference);
     LedgerEntry refundForApprovedRequest(UUID customerId, BigDecimal amount, String reference, UUID supportId);
     LedgerEntry creditCommission(UUID agentId, BigDecimal amount, String reference);
+    LedgerEntry recordFeeIncome(BigDecimal amount, String reference);
     LedgerEntry reverseCommission(UUID agentId, BigDecimal amount, String reference);
     LedgerEntry reverseCommission(UUID agentId, BigDecimal amount, String reference, UUID supportId);
 }

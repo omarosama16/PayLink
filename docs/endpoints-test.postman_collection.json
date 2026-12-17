@@ -2,52 +2,800 @@
   "info": {
     "_postman_id": "ca95ac8d-a48e-40f4-b994-7b829975ac44",
     "name": "PayLink Endpoints Test",
-    "description": "Requests for PayLink endpoints currently available in the backend. Set customerId to an existing customer UUID and paymentReference to an existing payment reference. The create-payment request records the current known 501 integration gap as an expected response.",
+    "description": "PayLink backend API smoke tests. Register a customer first, add a simulated wallet top-up, then run inquiry and payment requests. PostgreSQL must be running through Docker Compose. Auth uses collection-level HTTP Basic credentials; set admin/support variables for restricted operations. New customers register a password and authenticate with phone plus password.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "backendUrl", "value": "http://localhost:8080" },
-    { "key": "customerId", "value": "00000000-0000-0000-0000-000000000000" },
-    { "key": "paymentReference", "value": "PL-REPLACE-WITH-AN-EXISTING-REFERENCE" },
-    { "key": "topUpAmount", "value": "25.50" }
+    {
+      "key": "backendUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "customerId",
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "key": "serviceId",
+      "value": "00000000-0000-0000-0000-000000000201"
+    },
+    {
+      "key": "paymentReference",
+      "value": "PL-REPLACE-WITH-AN-EXISTING-REFERENCE"
+    },
+    {
+      "key": "topUpAmount",
+      "value": "500.00"
+    },
+    {
+      "key": "terminalId",
+      "value": "POSTMAN-TERMINAL"
+    },
+    {
+      "key": "paymentId",
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "key": "refundId",
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "key": "requestId",
+      "value": "replace-unique-value"
+    },
+    {
+      "key": "billerId",
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "key": "managedServiceId",
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "key": "authUsername",
+      "value": "admin"
+    },
+    {
+      "key": "authPassword",
+      "value": "local-admin-change-this"
+    }
   ],
   "item": [
     {
+      "name": "Customer - register",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Postman Customer\",\n  \"phone\": \"+2011555{{$randomInt}}\",\n  \"password\": \"CustomerPass123!\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/customers",
+        "description": "Registers a customer and provisions an EGP wallet. Saves the customer ID for subsequent requests."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Customer registered', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.expect(body).to.have.property('id');",
+              "pm.collectionVariables.set('customerId', body.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "Health check",
-      "request": { "method": "GET", "header": [], "url": "{{backendUrl}}/actuator/health", "description": "Confirms the Spring Boot process is available." },
-      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Health endpoint returns 200', function () {", "  pm.response.to.have.status(200);", "});", "pm.test('Health status is UP', function () {", "  pm.expect(pm.response.json().status).to.eql('UP');", "});"] } }]
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/actuator/health",
+        "description": "Confirms the Spring Boot process is available."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Health endpoint returns 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Health status is UP', function () {",
+              "  pm.expect(pm.response.json().status).to.eql('UP');",
+              "});"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "Wallet - read balance and ledger",
-      "request": { "method": "GET", "header": [], "url": "{{backendUrl}}/api/wallets/{{customerId}}", "description": "Requires an existing customer and wallet." },
-      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Wallet endpoint returns 200', function () {", "  pm.response.to.have.status(200);", "});", "pm.test('Wallet includes derived balances and entries', function () {", "  const body = pm.response.json();", "  pm.expect(body).to.have.property('availableBalance');", "  pm.expect(body).to.have.property('heldBalance');", "  pm.expect(body.entries).to.be.an('array');", "});"] } }]
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/wallets/{{customerId}}",
+        "description": "Requires an existing customer and wallet."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Wallet endpoint returns 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Wallet includes derived balances and entries', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body).to.have.property('availableBalance');",
+              "  pm.expect(body).to.have.property('heldBalance');",
+              "  pm.expect(body.entries).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "Wallet - create simulated top-up",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"amount\": {{topUpAmount}},\n  \"reference\": \"TOPUP-{{$timestamp}}-{{$randomInt}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": {{topUpAmount}},\n  \"reference\": \"TOPUP-{{$timestamp}}-{{$randomInt}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
         "url": "{{backendUrl}}/api/wallets/{{customerId}}/top-ups",
         "description": "Appends a TOP_UP ledger entry. This is a simulated credit; no card provider is contacted. Run the wallet read request again to see the updated balance."
       },
-      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Top-up endpoint returns 200', function () {", "  pm.response.to.have.status(200);", "});", "pm.test('Top-up returns a ledger entry', function () {", "  const body = pm.response.json();", "  pm.expect(body.type).to.eql('TOP_UP');", "  pm.expect(body.reference).to.include('TOPUP-');", "});"] } }]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Top-up endpoint returns 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Top-up returns a ledger entry', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.type).to.eql('TOP_UP');",
+              "  pm.expect(body.reference).to.include('TOPUP-');",
+              "});"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "Payments - read payment and transition history",
-      "request": { "method": "GET", "header": [], "url": "{{backendUrl}}/api/payments/{{paymentReference}}", "description": "Requires an existing payment reference." },
-      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Payment lookup returns 200', function () {", "  pm.response.to.have.status(200);", "});", "pm.test('Payment includes state, totals and history', function () {", "  const body = pm.response.json();", "  pm.expect(body).to.have.property('state');", "  pm.expect(body).to.have.property('totalAmount');", "  pm.expect(body.history).to.be.an('array');", "});"] } }]
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/payments/{{paymentReference}}",
+        "description": "Requires an existing payment reference."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Payment lookup returns 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Payment includes state, totals and history', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body).to.have.property('state');",
+              "  pm.expect(body).to.have.property('totalAmount');",
+              "  pm.expect(body.history).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ]
     },
     {
-      "name": "Payments - create payment (currently not wired)",
+      "name": "Payments - create electricity payment",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"serviceId\": \"00000000-0000-0000-0000-000000000000\",\n  \"amount\": 25.00,\n  \"idempotencyKey\": \"postman-{{$timestamp}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"serviceId\": \"{{serviceId}}\",\n  \"amount\": 25,\n  \"idempotencyKey\": \"postman-{{$timestamp}}\",\n  \"accountReference\": \"METER-12345\",\n  \"fields\": {\n    \"meterNumber\": \"METER-12345\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
         "url": "{{backendUrl}}/api/payments",
-        "description": "Known incomplete endpoint: a new payment currently returns 501 until customer/catalog, fee, fraud and biller integration are composed into the HTTP request path. This request asserts that known status so the collection reports the gap clearly."
+        "description": "End-to-end payment. Top up the wallet first. Mock billers accept payment unless accountReference starts with FAIL or fields.mockOutcome is FAIL."
       },
-      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('New payment endpoint currently reports the documented 501 gap', function () {", "  pm.response.to.have.status(501);", "});", "pm.test('Response identifies the endpoint as not implemented', function () {", "  pm.expect(pm.response.json().error).to.eql('NOT_IMPLEMENTED');", "});"] } }]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Payment request is processed', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.expect(body).to.have.property('reference');",
+              "pm.expect(body).to.have.property('state');",
+              "pm.collectionVariables.set('paymentReference', body.reference);",
+              "pm.collectionVariables.set('paymentId', body.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Customer - get by ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/customers/{{customerId}}",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Customer - verify",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Postman verification\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/customers/{{customerId}}/verification",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Customer - block",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Postman block\",\n  \"blockedUntil\": \"2027-01-01T00:00:00Z\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/customers/{{customerId}}/block",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Customer - unblock",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Postman unblock\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/customers/{{customerId}}/unblock",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Agent - register",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Postman Agent\",\n  \"phone\": \"+201155555555\",\n  \"terminalId\": \"POSTMAN-TERMINAL\",\n  \"password\": \"AgentPass123!\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/agents",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Agent - find terminal",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/agents/terminals/{{terminalId}}",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Wallet - read",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/wallets/{{customerId}}",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Wallet - top up",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 500,\n  \"reference\": \"POSTMAN-TOPUP-{{requestId}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/wallets/{{customerId}}/top-ups",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Biller - list services",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/billers/ELECTROCO/services",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Bill inquiry",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"serviceId\": \"{{serviceId}}\",\n  \"accountReference\": \"METER-12345\",\n  \"fields\": {\n    \"meterNumber\": \"METER-12345\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/bill-inquiries",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Payment - lookup",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/payments/{{paymentReference}}",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Payment - create",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"serviceId\": \"{{serviceId}}\",\n  \"amount\": 25,\n  \"idempotencyKey\": \"postman-{{requestId}}\",\n  \"accountReference\": \"METER-12345\",\n  \"fields\": {\n    \"meterNumber\": \"METER-12345\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/payments",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Refund - request",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"reason\": \"Postman refund request\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/payments/{{paymentId}}/refund-requests",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Refund - get",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/refunds/{{refundId}}",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Refund - approve",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/refunds/{{refundId}}/approve",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Refund - reject",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/refunds/{{refundId}}/reject",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Fee configuration - read",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/admin/fee-configuration",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Fee configuration - update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"basicDailyLimit\": 5000,\n  \"verifiedDailyLimit\": 30000,\n  \"minSinglePaymentAmount\": 5,\n  \"maxSinglePaymentAmount\": 10000,\n  \"commissionRate\": 0.4,\n  \"velocityPaymentThreshold\": 5,\n  \"velocityWindowSeconds\": 60,\n  \"velocityBlockMinutes\": 10,\n  \"feeRules\": [],\n  \"reason\": \"Postman fee configuration update\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/admin/fee-configuration",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Daily report",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/admin/reports/daily?date=2026-12-17",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "TopUpNet callback",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Biller-Secret",
+            "value": "local-dev-topup-secret"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"paymentReference\": \"{{paymentReference}}\",\n  \"state\": \"Completed\",\n  \"occurredAt\": \"2026-12-17T12:00:00Z\",\n  \"message\": \"Confirmed\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/biller-callbacks/topupnet",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Reconciliation - upload settlement file",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"billerCode\": \"ELECTROCO\",\n  \"settlementDate\": \"2026-12-17\",\n  \"records\": [\n    {\n      \"billerReference\": \"BILLER-1\",\n      \"paymentReference\": \"{{paymentReference}}\",\n      \"amount\": 25,\n      \"settlementStatus\": \"PAID\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/reconciliation/settlement-files",
+        "description": "Requires the matching customer/payment/refund to exist. Use preceding registration, top-up, and payment requests as setup."
+      }
+    },
+    {
+      "name": "Biller - create",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"DEMOCO\",\n  \"name\": \"Demo Utility\",\n  \"protocol\": \"REST_JSON\",\n  \"active\": true,\n  \"reason\": \"Postman catalog setup\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/billers",
+        "description": "Admin catalog operation. Run create before update/delete and substitute the returned IDs."
+      }
+    },
+    {
+      "name": "Biller - update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"DEMOCO\",\n  \"name\": \"Demo Utility Updated\",\n  \"protocol\": \"REST_JSON\",\n  \"active\": true,\n  \"reason\": \"Postman catalog update\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/billers/{{billerId}}",
+        "description": "Admin catalog operation. Run create before update/delete and substitute the returned IDs."
+      }
+    },
+    {
+      "name": "Biller - disable",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"DEMOCO\",\n  \"name\": \"Demo Utility\",\n  \"protocol\": \"REST_JSON\",\n  \"active\": true,\n  \"reason\": \"Postman catalog cleanup\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/billers/{{billerId}}",
+        "description": "Admin catalog operation. Run create before update/delete and substitute the returned IDs."
+      }
+    },
+    {
+      "name": "Service - create",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Demo service\",\n  \"category\": \"ELECTRICITY\",\n  \"requiredFields\": [\n    \"meterNumber\"\n  ],\n  \"minAmount\": 5,\n  \"maxAmount\": 10000,\n  \"active\": true,\n  \"reason\": \"Postman service setup\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/billers/{{billerId}}/services",
+        "description": "Admin catalog operation. Run create before update/delete and substitute the returned IDs."
+      }
+    },
+    {
+      "name": "Service - update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Demo service updated\",\n  \"category\": \"ELECTRICITY\",\n  \"requiredFields\": [\n    \"meterNumber\"\n  ],\n  \"minAmount\": 5,\n  \"maxAmount\": 10000,\n  \"active\": true,\n  \"reason\": \"Postman service update\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/billers/{{billerId}}/services/{{managedServiceId}}",
+        "description": "Admin catalog operation. Run create before update/delete and substitute the returned IDs."
+      }
+    },
+    {
+      "name": "Service - disable",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Demo service\",\n  \"category\": \"ELECTRICITY\",\n  \"requiredFields\": [\n    \"meterNumber\"\n  ],\n  \"minAmount\": 5,\n  \"maxAmount\": 10000,\n  \"active\": true,\n  \"reason\": \"Postman service cleanup\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{backendUrl}}/api/billers/{{billerId}}/services/{{managedServiceId}}",
+        "description": "Admin catalog operation. Run create before update/delete and substitute the returned IDs."
+      }
+    },
+    {
+      "name": "NetCo - export daily payment CSV batch",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{backendUrl}}/api/biller-batches/netco?date=2026-12-17",
+        "description": "Exports the NetCo CSV batch for Unknown NetCo payments created on the selected business date."
+      }
     }
-  ]
+  ],
+  "auth": {
+    "type": "basic",
+    "basic": [
+      {
+        "key": "username",
+        "value": "{{authUsername}}",
+        "type": "string"
+      },
+      {
+        "key": "password",
+        "value": "{{authPassword}}",
+        "type": "string"
+      }
+    ]
+  }
 }

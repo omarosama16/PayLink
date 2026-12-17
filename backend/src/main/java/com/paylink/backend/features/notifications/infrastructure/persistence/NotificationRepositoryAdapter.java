@@ -5,6 +5,7 @@ import com.paylink.backend.features.notifications.domain.NotificationRepository;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Instant;
 import org.springframework.stereotype.Repository;
 
 /** Infrastructure adapter that implements the domain notification repository port. */
@@ -24,18 +25,26 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
     /** TODO: Load the persistence record and map it to the domain model. */
     @Override
     public Optional<Notification> findById(UUID notificationId) {
-        throw new UnsupportedOperationException("TODO: load notification by ID");
+        return jpaRepository.findById(notificationId).map(mapper::toDomain);
     }
 
     /** TODO: Map to a persistence record, save it, and map the saved record back. */
     @Override
     public Notification save(Notification notification) {
-        throw new UnsupportedOperationException("TODO: persist notification");
+        return mapper.toDomain(jpaRepository.save(mapper.toEntity(notification)));
     }
 
     /** TODO: Query PENDING records and map them for retry eligibility evaluation. */
     @Override
     public List<Notification> findPendingForRetry() {
-        throw new UnsupportedOperationException("TODO: load pending notifications");
+        return jpaRepository.findAllByStatusAndNextAttemptAtLessThanEqual(
+            com.paylink.backend.features.notifications.domain.NotificationStatus.PENDING, Instant.now())
+            .stream().map(mapper::toDomain).toList();
+    }
+
+    @Override
+    public boolean existsForPayment(UUID paymentId, com.paylink.backend.features.notifications.domain.NotificationChannel channel,
+                                    String template) {
+        return jpaRepository.existsByPaymentIdAndChannelAndTemplate(paymentId, channel, template);
     }
 }

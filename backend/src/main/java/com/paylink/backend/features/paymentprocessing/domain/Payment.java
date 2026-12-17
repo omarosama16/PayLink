@@ -5,11 +5,14 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.Map;
 
 public class Payment {
     private UUID id;
     private String reference;
     private String idempotencyKey;
+    private String accountReference;
+    private Map<String, String> accountFields = Map.of();
     private BigDecimal amount;
     private BigDecimal fee;
     private BigDecimal totalAmount;
@@ -24,6 +27,20 @@ public class Payment {
         UUID id, String reference, String idempotencyKey,
         BigDecimal amount, BigDecimal fee, Instant createdAt
     ) {
+        return initiate(id, reference, idempotencyKey, amount, fee, null, Map.of(), createdAt);
+    }
+
+    public static Payment initiate(
+        UUID id, String reference, String idempotencyKey,
+        BigDecimal amount, BigDecimal fee, String accountReference, Instant createdAt
+    ) {
+        return initiate(id, reference, idempotencyKey, amount, fee, accountReference, Map.of(), createdAt);
+    }
+
+    public static Payment initiate(UUID id, String reference, String idempotencyKey, BigDecimal amount,
+                                   BigDecimal fee, String accountReference, Map<String, String> accountFields,
+                                   Instant createdAt
+    ) {
         if (id == null || createdAt == null) throw new IllegalArgumentException("Payment id and creation time are required");
         if (reference == null || reference.isBlank()) throw new IllegalArgumentException("Payment reference is required");
         if (idempotencyKey == null || idempotencyKey.isBlank()) throw new IllegalArgumentException("Idempotency key is required");
@@ -33,6 +50,8 @@ public class Payment {
         payment.id = id;
         payment.reference = reference.trim();
         payment.idempotencyKey = idempotencyKey.trim();
+        payment.accountReference = accountReference == null ? null : accountReference.trim();
+        payment.accountFields = accountFields == null ? Map.of() : Map.copyOf(accountFields);
         payment.amount = amount;
         payment.fee = fee;
         payment.totalAmount = amount.add(fee);
@@ -51,7 +70,8 @@ public class Payment {
         List<PaymentTransition> transitions,
         Instant createdAt
     ) {
-        return reconstitute(id, reference, idempotencyKey, amount, fee, totalAmount, currentState, transitions, createdAt, null);
+        return reconstitute(id, reference, idempotencyKey, amount, fee, totalAmount, currentState,
+            transitions, createdAt, null, null, Map.of());
     }
 
     public static Payment reconstitute(
@@ -59,10 +79,29 @@ public class Payment {
         BigDecimal totalAmount, PaymentState currentState, List<PaymentTransition> transitions,
         Instant createdAt, String outcomeReason
     ) {
+        return reconstitute(id, reference, idempotencyKey, amount, fee, totalAmount, currentState,
+            transitions, createdAt, outcomeReason, null, Map.of());
+    }
+
+    public static Payment reconstitute(
+        UUID id, String reference, String idempotencyKey, BigDecimal amount, BigDecimal fee,
+        BigDecimal totalAmount, PaymentState currentState, List<PaymentTransition> transitions,
+        Instant createdAt, String outcomeReason, String accountReference
+    ) {
+        return reconstitute(id, reference, idempotencyKey, amount, fee, totalAmount, currentState,
+            transitions, createdAt, outcomeReason, accountReference, Map.of());
+    }
+
+    public static Payment reconstitute(UUID id, String reference, String idempotencyKey, BigDecimal amount,
+        BigDecimal fee, BigDecimal totalAmount, PaymentState currentState, List<PaymentTransition> transitions,
+        Instant createdAt, String outcomeReason, String accountReference, Map<String, String> accountFields
+    ) {
         Payment payment = new Payment();
         payment.id = id;
         payment.reference = reference;
         payment.idempotencyKey = idempotencyKey;
+        payment.accountReference = accountReference;
+        payment.accountFields = accountFields == null ? Map.of() : Map.copyOf(accountFields);
         payment.amount = amount;
         payment.fee = fee;
         payment.totalAmount = totalAmount;
@@ -76,6 +115,8 @@ public class Payment {
     public UUID getId() { return id; }
     public String getReference() { return reference; }
     public String getIdempotencyKey() { return idempotencyKey; }
+    public String getAccountReference() { return accountReference; }
+    public Map<String, String> getAccountFields() { return Map.copyOf(accountFields); }
     public BigDecimal getAmount() { return amount; }
     public BigDecimal getFee() { return fee; }
     public BigDecimal getTotalAmount() { return totalAmount; }

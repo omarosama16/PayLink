@@ -15,7 +15,7 @@ function PaymentDetails({ payment }: { payment: Payment }) {
     <div className="panel history-panel"><div className="panel-heading"><div><h2>Payment history</h2><p>Recorded status changes in order</p></div><span className="history-count">{payment.history.length} steps</span></div>{payment.history.length === 0 ? <EmptyState icon="clock" title="No status history" description="No status changes have been recorded for this payment." /> : <ol className="timeline">{payment.history.map((item, index) => <li key={item.id} className="timeline-item"><span className={`timeline-marker ${index === payment.history.length - 1 ? "current" : ""}`}><Icon name={index === payment.history.length - 1 ? "check" : "clock"} size={14} /></span><div className="timeline-copy"><strong>{states[item.toState] ?? item.toState}</strong><small>{item.fromState ? `${states[item.fromState] ?? item.fromState} → ` : ""}{item.event}</small></div><time>{formatDate(item.occurredAt)}</time></li>)}</ol>}</div></section>;
 }
 
-export function PaymentsPage() {
+export function PaymentsPage({ authorization }: { authorization: string }) {
   const [reference, setReference] = useState("");
   const [payment, setPayment] = useState<Payment | null>(null);
   const [loading, setLoading] = useState(false);
@@ -26,7 +26,7 @@ export function PaymentsPage() {
     if (!reference.trim()) { setMessage("Enter a payment reference."); return; }
     setLoading(true); setMessage(""); setPayment(null);
     try {
-      const response = await fetch(`/backend/api/payments/${encodeURIComponent(reference.trim())}`, { cache: "no-store" });
+      const response = await fetch(`/backend/api/payments/${encodeURIComponent(reference.trim())}`, { cache: "no-store", headers: authorization ? { Authorization: authorization } : {} });
       if (!response.ok) throw new Error(await readError(response));
       setPayment(await response.json() as Payment);
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Could not find the payment."); }

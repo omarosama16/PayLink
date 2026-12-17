@@ -12,7 +12,11 @@ import java.util.List;
 public record NotificationRetryPolicy(int maxRetries, List<Duration> retryDelays) {
     /** TODO: Validate that the retry limit and configured delays are consistent. */
     public NotificationRetryPolicy {
+        if (maxRetries < 0 || retryDelays == null || retryDelays.size() < maxRetries)
+            throw new IllegalArgumentException("Retry policy needs a non-negative limit and a delay for each retry");
         retryDelays = List.copyOf(retryDelays);
+        if (retryDelays.stream().anyMatch(delay -> delay == null || delay.isNegative() || delay.isZero()))
+            throw new IllegalArgumentException("Retry delays must be positive");
     }
 
     /**
@@ -20,7 +24,8 @@ public record NotificationRetryPolicy(int maxRetries, List<Duration> retryDelays
      * attempts already made.
      */
     public boolean allowsRetry(int attemptsMade) {
-        throw new UnsupportedOperationException("TODO: evaluate notification retry limit");
+        if (attemptsMade < 0) throw new IllegalArgumentException("Attempt count cannot be negative");
+        return attemptsMade < maxRetries;
     }
 
     /**
@@ -28,6 +33,7 @@ public record NotificationRetryPolicy(int maxRetries, List<Duration> retryDelays
      * attempt number and handling a missing configured delay explicitly.
      */
     public Duration delayBeforeRetry(int attemptsMade) {
-        throw new UnsupportedOperationException("TODO: resolve notification retry delay");
+        if (attemptsMade < 0 || attemptsMade >= maxRetries) throw new IllegalArgumentException("No retry delay is configured for this attempt");
+        return retryDelays.get(attemptsMade);
     }
 }

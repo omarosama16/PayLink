@@ -7,11 +7,13 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.Getter;
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
 @Table(name = "payment_transitions")
+@Getter
 public class PaymentTransitionEntity {
     @Id
     private UUID id;
@@ -45,10 +47,4 @@ public class PaymentTransitionEntity {
         this.occurredAt = occurredAt;
     }
 
-    public UUID getId() { return id; }
-    public UUID getPaymentId() { return paymentId; }
-    public PaymentState getFromState() { return fromState; }
-    public PaymentState getToState() { return toState; }
-    public String getEvent() { return event; }
-    public Instant getOccurredAt() { return occurredAt; }
 }

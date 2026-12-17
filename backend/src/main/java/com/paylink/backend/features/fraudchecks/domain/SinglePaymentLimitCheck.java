@@ -15,6 +15,10 @@ public class SinglePaymentLimitCheck extends FraudCheckHandler {
     /** TODO: Enforce configured bill-amount minimum and maximum, returning a clear rejection reason. */
     @Override
     protected FraudCheckResult evaluate(Payment payment, Customer customer, Wallet wallet) {
-        throw new UnsupportedOperationException("Single-payment limit check skeleton");
+        if (payment.getAmount().compareTo(config.minSinglePaymentAmount()) < 0)
+            return new FraudCheckResult(false, "Payment amount is below the minimum of " + config.minSinglePaymentAmount());
+        if (payment.getAmount().compareTo(config.maxSinglePaymentAmount()) > 0)
+            return new FraudCheckResult(false, "Payment amount exceeds the maximum of " + config.maxSinglePaymentAmount());
+        return allowedResult();
     }
 }
