@@ -57,6 +57,14 @@ public class DefaultCustomerService implements CustomerService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Agent getAgentByCustomerId(UUID customerId) {
+        if (customerId == null) throw new IllegalArgumentException("Customer ID is required");
+        return customers.findAgentByCustomerId(customerId)
+            .orElseThrow(() -> new ResourceNotFoundException("Agent profile not found: " + customerId));
+    }
+
+    @Override
     @Transactional
     public Customer upgradeToVerified(UUID customerId, UUID adminId, String reason) {
         Customer customer = requireCustomer(customerId);
@@ -102,6 +110,15 @@ public class DefaultCustomerService implements CustomerService {
     @Override
     @Transactional(readOnly = true)
     public Customer getCustomer(UUID customerId) { return requireCustomer(customerId); }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Customer getCustomerByPhone(String phone) {
+        if (phone == null || phone.isBlank()) throw new IllegalArgumentException("Phone number is required");
+        String normalized = phone.trim();
+        return customers.findByPhone(normalized)
+            .orElseThrow(() -> new ResourceNotFoundException("Customer not found for phone: " + normalized));
+    }
 
     private Customer requireCustomer(UUID id) {
         if (id == null) throw new IllegalArgumentException("Customer ID is required");

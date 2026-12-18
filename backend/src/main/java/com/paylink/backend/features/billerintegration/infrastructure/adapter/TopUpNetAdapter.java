@@ -8,22 +8,36 @@ import com.paylink.backend.features.paymentprocessing.domain.PaymentState;
 import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class TopUpNetAdapter extends AbstractMockBillerAdapter {
     private final PaymentOrchestrator payments;
+    private final long callbackDelayMs;
 
-    public TopUpNetAdapter(PaymentOrchestrator payments) { this.payments = payments; }
+    @Autowired
+    public TopUpNetAdapter(PaymentOrchestrator payments,
+                           @Value("${paylink.billers.topupnet.callback-delay-ms:2000}") long callbackDelayMs) {
+        this.payments = payments;
+        this.callbackDelayMs = Math.max(0L, callbackDelayMs);
+    }
+
+    public TopUpNetAdapter(PaymentOrchestrator payments) {
+        this(payments, 2000L);
+    }
 
     @Override
     public BillerPaymentResult payBill(Payment payment) {
         BillerPaymentResult result = super.payBill(payment);
         setOutcome(payment.getReference(), PaymentState.Unknown);
-        CompletableFuture.delayedExecutor(2, TimeUnit.SECONDS).execute(() -> {
-            setOutcome(payment.getReference(), result.state());
-            handleCallback(new BillerCallback(payment.getReference(), result.state(), Instant.now(), result.message()));
-        });
+        if (result.state() == PaymentState.Completed || result.state() == PaymentState.Failed) {
+            CompletableFuture.delayedExecutor(callbackDelayMs, TimeUnit.MILLISECONDS).execute(() -> {
+                setOutcome(payment.getReference(), result.state());
+                handleCallback(new BillerCallback(payment.getReference(), result.state(), Instant.now(), result.message()));
+            });
+        }
         return new BillerPaymentResult(result.billerReference(), PaymentState.Unknown, "Accepted for asynchronous processing");
     }
 

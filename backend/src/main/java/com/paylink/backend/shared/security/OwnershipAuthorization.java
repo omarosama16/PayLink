@@ -29,6 +29,14 @@ public class OwnershipAuthorization {
             .map(customer -> customer.getId().equals(customerId)).orElse(false);
     }
 
+    public boolean canTopUpCustomer(UUID customerId, Authentication authentication) {
+        if (canAccessCustomer(customerId, authentication)) return true;
+        if (!hasRole(authentication, "AGENT")) return false;
+        return customers.findByPhone(authentication.getName())
+            .flatMap(customer -> agents.findById(customer.getId()))
+            .filter(agent -> agent.isActive()).isPresent();
+    }
+
     public boolean canAccessPayment(String reference, Authentication authentication) {
         if (hasRole(authentication, "ADMIN") || hasRole(authentication, "SUPPORT")) return true;
         return payments.findByReference(reference).flatMap(payment -> customers.findByPhone(authentication.getName())

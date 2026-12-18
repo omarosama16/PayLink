@@ -70,6 +70,9 @@ public class PaymentEntity {
     @Column(name = "retry_count", nullable = false)
     private int retryCount;
 
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
+
     @Column(name = "outcome_reason", length = 500)
     private String outcomeReason;
 
@@ -114,6 +117,8 @@ public class PaymentEntity {
     public void update(Payment payment) {
         currentState = payment.getCurrentState();
         outcomeReason = payment.getOutcomeReason();
+        retryCount = payment.getRetryCount();
+        nextRetryAt = payment.getNextRetryAt();
         updatedAt = Instant.now();
     }
 }

@@ -25,7 +25,9 @@ public class PaymentMapper {
             entity.getCreatedAt(),
             entity.getOutcomeReason(),
             entity.getAccountReference(),
-            entity.getAccountFields()
+            entity.getAccountFields(),
+            entity.getRetryCount(),
+            entity.getNextRetryAt()
         );
     }
 

@@ -12,6 +12,9 @@ public interface CustomerService {
     Agent registerAgent(String name, String phone, String terminalId, String password);
 
     Agent getAgentByTerminalId(String terminalId);
+    default Agent getAgentByCustomerId(UUID customerId) {
+        throw new UnsupportedOperationException("Agent profile lookup is not implemented");
+    }
 
     Customer blockForVelocity(UUID customerId, Instant blockedUntil);
 
@@ -24,6 +27,11 @@ public interface CustomerService {
     /** TODO: Remove a support or velocity block and record the actor/reason. */
     Customer unblock(UUID customerId, UUID adminId, String actorRole, String reason);
 
-    /** TODO: Load a customer by identifier or raise the standard not-found exception. */
+    /** Load a customer by identifier or raise the standard not-found exception. */
     Customer getCustomer(UUID customerId);
+
+    /** Find a customer by phone number for support lookup. */
+    default Customer getCustomerByPhone(String phone) {
+        throw new UnsupportedOperationException("Phone lookup is not implemented");
+    }
 }

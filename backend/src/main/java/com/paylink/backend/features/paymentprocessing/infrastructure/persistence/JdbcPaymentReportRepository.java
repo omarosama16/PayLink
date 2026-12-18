@@ -29,7 +29,7 @@ public class JdbcPaymentReportRepository implements PaymentReportRepository {
         Timestamp endTimestamp = Timestamp.from(end);
 
         Long paymentCount = jdbc.queryForObject(
-            "select count(*) from payments where created_at >= ? and created_at < ?",
+            "select count(*) from payments where current_state = 'Completed' and created_at >= ? and created_at < ?",
             Long.class, startTimestamp, endTimestamp);
         BigDecimal fees = sumLedger("FEE_INCOME", startTimestamp, endTimestamp);
         BigDecimal commissions = sumLedger("COMMISSION", startTimestamp, endTimestamp);

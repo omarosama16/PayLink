@@ -41,6 +41,11 @@ public class Wallet {
         return append(LedgerEntryType.FEE_INCOME, amount, reference);
     }
 
+    public LedgerEntry reverseFeeIncome(BigDecimal amount, String reference) {
+        validateAmount(amount);
+        return appendSigned(LedgerEntryType.FEE_INCOME, amount.negate(), reference);
+    }
+
     public LedgerEntry reverseCommission(BigDecimal amount, String reference) {
         validateAmount(amount);
         if (getAvailableBalance().compareTo(amount) < 0)
@@ -75,7 +80,7 @@ public class Wallet {
     /** Derive available funds from append-only ledger entries and active holds. */
     public BigDecimal getAvailableBalance() {
         return entries.stream().map(e -> switch (e.type()) {
-            case TOP_UP, RELEASE_HOLD, REFUND, COMMISSION -> e.amount();
+            case TOP_UP, RELEASE_HOLD, REFUND, COMMISSION, FEE_INCOME -> e.amount();
             case HOLD -> e.amount().negate();
             default -> BigDecimal.ZERO;
         }).reduce(BigDecimal.ZERO, BigDecimal::add);

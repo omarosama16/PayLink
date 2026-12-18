@@ -50,13 +50,49 @@ public class WalletLedgerService implements WalletService {
     @Override
     @Transactional
     public LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference) {
-        return append(customerId, LedgerEntryType.TOP_UP, amount, reference);
+        return topUp(customerId, amount, reference, customerId, "CUSTOMER");
+    }
+
+    @Override
+    @Transactional
+    public LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference, UUID actorId, String actorRole) {
+        WalletEntity walletEntity = wallets.findByCustomerIdForUpdate(customerId)
+            .orElseThrow(() -> new ResourceNotFoundException("Wallet not found for customer " + customerId));
+        String trimmedRef = reference == null ? null : reference.trim();
+        if (trimmedRef != null && ledger.existsByWalletIdAndReferenceAndType(walletEntity.getId(), trimmedRef, LedgerEntryType.TOP_UP)) {
+            return ledger.findAllByWalletIdOrderByCreatedAtAsc(walletEntity.getId()).stream()
+                .filter(entry -> entry.getType() == LedgerEntryType.TOP_UP && entry.getReference().equals(trimmedRef))
+                .findFirst()
+                .map(entry -> new LedgerEntry(entry.getId(), entry.getType(), entry.getAmount(), entry.getReference(), entry.getCreatedAt()))
+                .orElseThrow();
+        }
+        Wallet wallet = toDomain(walletEntity);
+        LedgerEntry entry = wallet.topUp(amount, reference);
+        ledger.save(new LedgerEntryEntity(entry.id(), walletEntity.getId(), entry.type(), entry.amount(),
+            entry.reference(), entry.createdAt()));
+        auditMovement(actorId != null ? actorId : customerId,
+            actorRole != null && !actorRole.isBlank() ? actorRole : "CUSTOMER", entry);
+        return entry;
     }
 
     @Override
     @Transactional
     public LedgerEntry hold(UUID customerId, BigDecimal amount, String reference) {
         return append(customerId, LedgerEntryType.HOLD, amount, reference);
+    }
+
+    @Override
+    @Transactional
+    public boolean tryHold(UUID customerId, BigDecimal amount, String reference) {
+        WalletEntity walletEntity = wallets.findByCustomerIdForUpdate(customerId)
+            .orElseThrow(() -> new ResourceNotFoundException("Wallet not found for customer " + customerId));
+        Wallet wallet = toDomain(walletEntity);
+        if (wallet.getAvailableBalance().compareTo(amount) < 0) return false;
+        LedgerEntry entry = wallet.hold(amount, reference);
+        ledger.save(new LedgerEntryEntity(entry.id(), walletEntity.getId(), entry.type(), entry.amount(),
+            entry.reference(), entry.createdAt()));
+        auditMovement(customerId, entry);
+        return true;
     }
 
     @Override
@@ -108,6 +144,22 @@ public class WalletLedgerService implements WalletService {
 
     @Override
     @Transactional
+    public LedgerEntry reverseFeeIncome(BigDecimal amount, String reference, UUID actorId, String actorRole) {
+        if (amount == null || amount.signum() <= 0) return null;
+        WalletEntity revenueWallet = wallets.findByCustomerIdForUpdate(REVENUE_CUSTOMER_ID)
+            .orElseThrow(() -> new ResourceNotFoundException("Platform revenue wallet is not configured"));
+        if (ledger.existsByWalletIdAndReferenceAndType(revenueWallet.getId(), reference, LedgerEntryType.FEE_INCOME))
+            throw new IllegalStateException("Fee reversal has already been processed");
+        Wallet domain = toDomain(revenueWallet);
+        LedgerEntry entry = domain.reverseFeeIncome(amount, reference);
+        ledger.save(new LedgerEntryEntity(entry.id(), revenueWallet.getId(), entry.type(), entry.amount(), entry.reference(), entry.createdAt()));
+        auditMovement(actorId != null ? actorId : REVENUE_CUSTOMER_ID,
+            actorRole != null && !actorRole.isBlank() ? actorRole : "SYSTEM", entry);
+        return entry;
+    }
+
+    @Override
+    @Transactional
     public LedgerEntry reverseCommission(UUID agentId, BigDecimal amount, String reference) {
         return reverseCommission(agentId, amount, reference, agentId);
     }
@@ -127,17 +179,20 @@ public class WalletLedgerService implements WalletService {
     }
 
     private LedgerEntry append(UUID customerId, LedgerEntryType type, BigDecimal amount, String reference) {
-        return append(customerId, type, amount, reference, customerId,
-            type == LedgerEntryType.COMMISSION ? "AGENT" : "CUSTOMER");
+        String role = switch (type) {
+            case TOP_UP -> "CUSTOMER";
+            case COMMISSION -> "AGENT";
+            default -> "SYSTEM";
+        };
+        return append(customerId, type, amount, reference, customerId, role);
     }
 
     private LedgerEntry append(UUID customerId, LedgerEntryType type, BigDecimal amount, String reference,
                                UUID actorId, String actorRole) {
         WalletEntity walletEntity = wallets.findByCustomerIdForUpdate(customerId)
             .orElseThrow(() -> new ResourceNotFoundException("Wallet not found for customer " + customerId));
-        if (type == LedgerEntryType.TOP_UP && ledger.existsByWalletIdAndReferenceAndType(walletEntity.getId(), reference, type))
-            throw new IllegalStateException("Wallet reference has already been processed");
-        if ((type == LedgerEntryType.REFUND || type == LedgerEntryType.COMMISSION || type == LedgerEntryType.FEE_INCOME)
+        if ((type == LedgerEntryType.TOP_UP || type == LedgerEntryType.REFUND || type == LedgerEntryType.COMMISSION
+            || type == LedgerEntryType.FEE_INCOME)
             && ledger.existsByWalletIdAndReferenceAndType(walletEntity.getId(), reference, type))
             throw new IllegalStateException("Wallet reference has already been processed");
 
@@ -158,7 +213,12 @@ public class WalletLedgerService implements WalletService {
     }
 
     private void auditMovement(UUID actorId, LedgerEntry entry) {
-        auditMovement(actorId, entry.type() == LedgerEntryType.COMMISSION ? "AGENT" : "CUSTOMER", entry);
+        String role = switch (entry.type()) {
+            case TOP_UP -> "CUSTOMER";
+            case COMMISSION -> "AGENT";
+            default -> "SYSTEM";
+        };
+        auditMovement(actorId, role, entry);
     }
 
     private void auditMovement(UUID actorId, String role, LedgerEntry entry) {

@@ -10,9 +10,10 @@ import java.util.Map;
 public record CreatePaymentRequest(
     @NotNull UUID customerId,
     @NotNull UUID serviceId,
-    @NotNull @DecimalMin("5.00") BigDecimal amount,
+    @NotNull @DecimalMin("0.01") BigDecimal amount,
     @NotBlank String idempotencyKey,
     @NotBlank String accountReference,
     Map<String, String> fields,
-    String agentTerminalId
+    String agentTerminalId,
+    UUID billInquiryId
 ) {}

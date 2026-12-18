@@ -4,10 +4,12 @@ import com.paylink.backend.features.notifications.domain.PaymentEventListener;
 import com.paylink.backend.features.paymentprocessing.domain.Payment;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Profile;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 @Component
+@Profile("!rabbitmq")
 public class NotificationEventListener implements PaymentEventListener {
     private final NotificationService notifications;
 

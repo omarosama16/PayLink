@@ -28,6 +28,12 @@ public class CustomerRepositoryAdapter implements CustomerRepository {
     }
 
     @Override
+    public Optional<Agent> findAgentByCustomerId(UUID customerId) {
+        return agents.findByCustomerId(customerId).flatMap(agent -> customers.findById(customerId)
+            .map(customer -> Agent.reconstitute(toDomain(customer), agent.getTerminalId(), agent.isActive())));
+    }
+
+    @Override
     @Transactional
     public Customer save(Customer customer) {
         var row = customers.findById(customer.getId()).orElseGet(() -> new CustomerEntity(customer.getId(),

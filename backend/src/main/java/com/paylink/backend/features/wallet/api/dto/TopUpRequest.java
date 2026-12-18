@@ -6,4 +6,9 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 public record TopUpRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
-                           @NotBlank String reference) {}
+                           @NotBlank String reference,
+                           String method) {
+    public TopUpRequest(BigDecimal amount, String reference) {
+        this(amount, reference, "CARD");
+    }
+}

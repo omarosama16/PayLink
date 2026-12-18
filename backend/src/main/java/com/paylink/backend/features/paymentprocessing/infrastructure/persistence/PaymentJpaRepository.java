@@ -12,12 +12,23 @@ import java.time.Instant;
 import java.util.List;
 
 public interface PaymentJpaRepository extends JpaRepository<PaymentEntity, UUID> {
+    List<PaymentEntity> findTop50ByCustomerIdOrderByCreatedAtDesc(UUID customerId);
+    List<PaymentEntity> findTop50ByAgentIdOrderByCreatedAtDesc(UUID agentId);
+    List<PaymentEntity> findTop50ByOrderByCreatedAtDesc();
     List<PaymentEntity> findTop100ByCurrentStateOrderByCreatedAtAsc(com.paylink.backend.features.paymentprocessing.domain.PaymentState state);
     Optional<PaymentEntity> findByReference(String reference);
     Optional<PaymentEntity> findByIdempotencyKey(String idempotencyKey);
     long countByCustomerIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(UUID customerId, Instant start, Instant end);
-    @Query(value = "select coalesce(sum(amount), 0) from payments where customer_id = :customerId " +
-        "and created_at >= :start and created_at < :end and current_state not in ('Failed', 'Refunded', 'Rejected')",
+    @Query("select p from PaymentEntity p where p.currentState = 'Unknown' " +
+        "and p.retryCount < :maxAttempts and (p.nextRetryAt is null or p.nextRetryAt <= :now) " +
+        "order by p.createdAt asc")
+    List<PaymentEntity> findDueUnknownPayments(@Param("maxAttempts") int maxAttempts, @Param("now") Instant now);
+    @Query(value = "select coalesce(sum(p.amount), 0) from payments p " +
+        "left join refunds r on r.payment_id = p.id and r.status = 'COMPLETED' " +
+        "where p.customer_id = :customerId " +
+        "and p.created_at >= :start and p.created_at < :end " +
+        "and p.current_state not in ('Failed', 'Refunded', 'Rejected') " +
+        "and r.id is null",
         nativeQuery = true)
     BigDecimal sumEligibleDailyAmount(@Param("customerId") UUID customerId, @Param("start") Instant start,
                                       @Param("end") Instant end);

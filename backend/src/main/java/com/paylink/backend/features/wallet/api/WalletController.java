@@ -1,19 +1,21 @@
 package com.paylink.backend.features.wallet.api;
 
-import com.paylink.backend.features.wallet.api.dto.TopUpRequest;
 import com.paylink.backend.features.wallet.api.dto.LedgerEntryResponse;
+import com.paylink.backend.features.wallet.api.dto.TopUpRequest;
 import com.paylink.backend.features.wallet.api.dto.WalletResponse;
 import com.paylink.backend.features.wallet.api.mapper.WalletResponseMapper;
 import com.paylink.backend.features.wallet.application.WalletService;
+import com.paylink.backend.shared.security.ActorIdentity;
 import jakarta.validation.Valid;
 import java.util.UUID;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
 @RequestMapping("/api/wallets")
@@ -33,8 +35,10 @@ public class WalletController {
     }
 
     @PostMapping("/{customerId}/top-ups")
-    @PreAuthorize("@ownership.canAccessCustomer(#customerId, authentication)")
-    public LedgerEntryResponse topUp(@PathVariable UUID customerId, @Valid @RequestBody TopUpRequest request) {
-        return responses.toResponse(wallets.topUp(customerId, request.amount(), request.reference()));
+    @PreAuthorize("@ownership.canTopUpCustomer(#customerId, authentication)")
+    public LedgerEntryResponse topUp(@PathVariable UUID customerId, @Valid @RequestBody TopUpRequest request,
+                                     Authentication authentication) {
+        return responses.toResponse(wallets.topUp(customerId, request.amount(), request.reference(),
+            ActorIdentity.id(authentication), ActorIdentity.role(authentication)));
     }
 }
