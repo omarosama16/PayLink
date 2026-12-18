@@ -1,69 +1,133 @@
-# PayLink — Phase 2 Final Project Report
+# PayLink Phase 2 Final Report
 
-* **System:** PayLink Bill-Payment & Digital Wallet Backend + Operations Dashboard
-* **Tech Stack:** Java 21, Spring Boot 4.2.0, PostgreSQL 17, Flyway (`V1`–`V9`, 18 tables), RabbitMQ 4, Next.js 16 (React 19), Docker Compose, GitHub Actions
-* **API Footprint:** 30+ REST endpoints documented via Springdoc OpenAPI (`/swagger-ui.html`) + `/actuator/health`
+**Project:** PayLink bill payment and digital wallet
 
----
+**Purpose:** A database-backed bill-payment system with wallet, mock billers, operator dashboard, and automated verification.
 
-## 1. Architecture Overview & Phase 2 Evolution
+**Technology:** Java 21, Spring Boot, PostgreSQL, Flyway, RabbitMQ, Next.js, Docker Compose, and GitHub Actions.
 
-PayLink is built as a **Layered Modular Monolith** with 13 bounded feature modules under `com.paylink.backend.features.*` (`customer`, `wallet`, `billercatalog`, `billinquiry`, `paymentprocessing`, `agentcommission`, `fraudchecks`, `feeconfig`, `billerintegration`, `refund`, `notifications`, `reconciliation`, `audit`), enforcing Clean Architecture inward dependency rules.
+**API reference:** OpenAPI JSON at `/v3/api-docs`; Swagger UI at `/swagger-ui.html` while the backend is running.
 
-* **Core Correctness Invariants:**
-  * **Append-only Ledger:** `wallets` stores no mutable balance columns (`V1`). Available and held balances are computed from `ledger_entries` (`TOP_UP`, `HOLD`, `RELEASE_HOLD`, `DEBIT`, `FEE_INCOME`, `COMMISSION`, `REFUND`) under `PESSIMISTIC_WRITE` row locks (`SELECT ... FOR UPDATE`).
-  * **Strict Payment Life Cycle:** 8 states and 9 allowed transitions enforced by `PaymentStateHandlers` (State pattern). `Unknown` payments keep funds held and never auto-refund until confirmed failed or absent from reconciliation.
-  * **Concurrency & Idempotency:** PostgreSQL advisory locks (`pg_advisory_xact_lock`) serialize idempotency keys and per-customer limit/velocity/hold evaluation (`PaymentService.preparePayment`).
-* **Event-Driven Evolution (Phase 2):**
-  * Notifications and Reconciliation evolved to asynchronous RabbitMQ consumers (`paylink.events` topic exchange -> `paylink.notifications` & `paylink.reconciliation` durable queues) running in `docker-compose.yml`.
-  * **ADRs & Quality Analysis:** See [`docs/adr/`](adr/) (`ADR-01`, `ADR-02`, `ADR-03`) and [`docs/design/quality-analysis.md`](design/quality-analysis.md).
+## 1. Executive summary
 
----
+PayLink lets a customer manage wallet funds, find a bill, review the fee, and pay through a mock biller. The system also supports agent cash top-ups, account and payment support operations, fee configuration, commission accounting, fraud and spending limits, notification retries, refund review, audit history, and settlement reconciliation.
 
-## 2. Design Pattern Catalogue
+The backend uses a modular monolith with PostgreSQL as its durable source of truth. Wallet movements are recorded as ledger entries. The payment service coordinates the critical path and integrates billers through adapters. After a payment transaction commits, RabbitMQ delivers its outcome independently to Notifications and Reconciliation.
 
-Six patterns are applied for concrete engineering reasons, documented with before/after code and AI critiques in [`docs/design/design-patterns.md`](design/design-patterns.md):
-1. **State (`PaymentStateHandler` / `PaymentStateHandlers`)** — 8-state payment lifecycle guard & idempotent terminal callbacks.
-2. **Adapter + Factory (`BillerAdapter`, `DefaultBillerAdapterFactory`)** — Isolates ElectroCo REST JSON v2, AquaCo SOAP XML, TopUpNet async callbacks, and NetCo batch CSV.
-3. **Strategy (`FeeStrategy` hierarchy + `FeeCalculator`)** — Fixed, percentage, tiered, and promotional fees via `BigDecimal`.
-4. **Chain of Responsibility (`FraudCheckHandler`)** — Ordered fail-fast checks (`BlockedAccount -> SingleLimit -> DailyLimit -> Velocity`).
-5. **Observer (`PaymentOutcomeEvent` + RabbitMQ Bridge)** — Decouples SMS/Push notifications and reconciliation projections from payment commit.
-6. **Command (`RetryCommand` + `RetryPolicy`)** — Encapsulates bounded `Unknown` status re-queries (`1m`, `5m`, `15m`, max 3 attempts).
+The project contains ElectroCo, AquaCo, and TopUpNet mock integrations. ElectroCo's v2 request is a project-defined mock contract based on the change request; no production ElectroCo endpoint or credentials are included. Docker Compose configures PostgreSQL, RabbitMQ, backend, and frontend. The repository also contains a multi-page English operations dashboard.
 
----
+## 2. System scope and module responsibilities
 
-## 3. ElectroCo v2 Change Request Absorption
+| Module | Responsibility | Main evidence |
+| --- | --- | --- |
+| Customer and wallet | Customer/agent identity, wallet provisioning, top-up and transfer, ledger history, available and held balances | `backend/src/main/java/com/paylink/backend/features/customer/`; `features/wallet/` |
+| Biller catalog and inquiry | Biller/service configuration and bill amount inquiry before payment | `features/billercatalog/`; `features/billinquiry/` |
+| Payment processing | Payment states, idempotency, fraud checks, wallet holds/capture, biller invocation | `features/paymentprocessing/`; `features/fraudchecks/` |
+| Biller integration | Protocol-specific adapters and callbacks for ElectroCo, AquaCo, TopUpNet, and NetCo batch | `features/billerintegration/` |
+| Fees and commissions | Fixed, percentage, tiered, promotional fees and agent commissions | `features/feeconfig/`; `features/agentcommission/` |
+| Refund and audit | Refund review, ledger reversal, commission reversal, and audit records | `features/refund/`; `features/audit/` |
+| Notifications and reconciliation | Payment outcome consumers, delivery retries, settlement imports, discrepancy reports | `features/notifications/`; `features/reconciliation/`; `shared/messaging/` |
 
-ElectroCo's v2 API contract (renamed fields `payment_reference`/`account_id`, amounts in integer `amount_piasters`, and HMAC-SHA256 `request_signature`) was absorbed strictly inside the `billerintegration` module and configuration without modifying `paymentprocessing`, `wallet`, `feeconfig`, or `reconciliation`.
-* Exact changed files and contract details: [`docs/change-requests/electroco-v2.md`](change-requests/electroco-v2.md).
+Database changes are versioned with Flyway. PostgreSQL owns customer, catalog, payment, ledger, fee, notification, audit, and settlement records. RabbitMQ carries payment outcome events to separate durable queues; it is not the financial source of truth.
 
----
+## 3. Architecture and key decisions
 
-## 4. Test Suite, Hard Cases & Domain Coverage
+### Modular monolith for the payment core
 
-* **Domain Unit Coverage (JaCoCo):** **93.6% line coverage (439 / 469 lines)** across `com.paylink.backend.features.*.domain.*`, exceeding the 70% CI gate (`backend/pom.xml`).
-* **8 Hard Cases (`PaymentHardCaseIntegrationTests` & Unit Tests):**
-  1. Duplicate payment idempotency key -> single charge, original payment returned.
-  2. ElectroCo >10s timeout (`10.5s` delay vs `PT10S` timeout) -> `Unknown`, funds stay held, retry scheduled.
-  3. AquaCo refusal -> `Failed -> Refunded`, hold released, failure SMS queued with reason.
-  4. Concurrent payments exceeding balance -> one `Completed`, one `Rejected`, zero negative balance.
-  5. SMS provider down -> payment stays `Completed`; notification retries 3x then marks `UNDELIVERED`.
-  6. Duplicate TopUpNet `"Completed"` callback -> ignored once, `DUPLICATE_BILLER_CALLBACK_IGNORED` audited.
-  7. Settlement file listing a `Failed` payment as `PAID` -> discrepancy flagged in report.
-  8. Adding a new biller -> `DefaultBillerAdapterFactoryTests` verifies zero changes to other modules.
+Payment, wallet ledger, commission, and audit updates need transactional consistency. Keeping these modules in one Spring Boot application and relational database allows the critical payment workflow to use transactions and row/advisory locks without distributed saga coordination. Feature packages and application contracts define ownership boundaries while keeping deployment straightforward.
 
----
+Microservices would permit independent scaling, but add network failure modes and distributed coordination to wallet holds, payment state, commission, and audit. An unstructured monolith was also rejected because direct access to other modules' internal data would make changes harder to isolate. See [ADR-01](adr/ADR-01-modular-monolith-vs-microservices.md).
 
-## 5. CI/CD Pipeline, Deployment & Comparison
+### Event-driven side effects
 
-* **Pipeline (`.github/workflows/ci.yml`):** On every push/PR, runs PostgreSQL-backed `./mvnw -B clean verify` (with JaCoCo >=70% domain gate), Next.js `npm run lint` & `npm run build`, and Docker image builds. On push to `main`, runs `deploy-and-healthcheck` via `docker compose up -d --build` and probes `/actuator/health` and `:3000`.
-* **Cloud Deployment Comparison & Rollback:** See [`docs/deployment-comparison.md`](deployment-comparison.md).
+Payment outcome events are published after the database transaction commits. In the RabbitMQ Compose profile, a topic exchange routes messages to independent Notifications and Reconciliation queues. A notification outage therefore does not roll back a completed payment. A profile-gated in-process listener supports test setups without RabbitMQ. See [ADR-02](adr/ADR-02-event-driven-notifications-and-reconciliation.md) for options and the remaining publish-after-commit delivery window.
 
----
+### Data ownership and ledger
 
-## 6. Lessons About AI (From Prompt Log)
+Each feature owns its persistence tables and exposes behavior through application services or ports. Wallets do not store a mutable available balance: immutable ledger entries represent top-ups, holds, releases, debits, fee income, commissions, and reversals. This avoids competing balance values and gives an auditable movement history. The trade-off is that balance reads aggregate ledger entries. See [ADR-03](adr/ADR-03-data-ownership-and-append-only-ledger.md).
 
-Across **11 logged AI interactions** (`docs/prompt-log.md` — 5 in Phase 1, 6 in Phase 2):
-* **Accepted on first attempt:** **1 / 11** (Entry 5, after applying strict upfront invariants learned from Entries 1–4).
-* **Fixed or rejected due to defects:** **10 / 11** (4 in Phase 1 UML design, 6 in Phase 2 code/infra).
-* **Key takeaways:** AI accelerated boilerplate (DTOs, Flyway skeletons, test scaffolding) but repeatedly missed subtle system invariants unless constrained and verified by tests/compilers—specifically: (a) Spring Boot 4.2.0 splitting `spring-boot-starter-rabbitmq` from `spring-boot-starter-amqp`, (b) `V6` `next_attempt_at NOT NULL` conflicting with `markSent(null)`/`markUndelivered(null)`, (c) `Thread.sleep` inside `@Scheduled` retry commands, and (d) fraud checks running outside database locks.
+The one-page assessment of performance, availability, and modifiability is in [Architecture Quality Analysis](design/quality-analysis.md). The 100-payments-per-second workload is a target, not a measured result; the requirements audit marks it unmeasured.
+
+## 4. Payment and financial correctness
+
+The normal flow is: authorize the caller; validate the biller, service, amount, and idempotency key; run fraud and limit checks; place a wallet hold; call the selected adapter; then capture funds on confirmation or release the hold on definitive failure. A timeout becomes `Unknown`: funds remain held until a retry, callback, or reconciliation outcome resolves the payment. The final payment outcome is published after commit.
+
+- **Idempotency:** repeated requests with the same key resolve to the original payment rather than charging twice.
+- **Concurrent wallet use:** wallet row locks and advisory locks serialize balance-sensitive operations and limit evaluation.
+- **State validity:** domain handlers guard the eight payment states and permitted transitions; duplicate terminal callbacks are idempotent.
+- **Money representation:** fee and ledger calculations use `BigDecimal`; monetary movements are recorded in the ledger.
+- **Refund consistency:** an approved refund records its ledger movement and reverses fee/commission entries where applicable.
+- **External failures:** biller timeouts become `Unknown`; notification failures are retried without changing a completed payment.
+
+These safeguards are tested against local mock billers. They do not establish production uptime or a live biller connection.
+
+## 5. Test evidence and hard cases
+
+The automated test suite combines domain unit tests with Spring/PostgreSQL integration tests. The following maps the eight requirements cases to expected behavior and test evidence.
+
+| Hard case | Expected behavior | Test evidence |
+| --- | --- | --- |
+| Duplicate payment request | Same key returns original payment and does not charge twice | Payment integration tests |
+| Slow/no biller response | Timeout becomes `Unknown`; funds stay held and retry is scheduled | Payment hard-case integration tests |
+| Definitive biller refusal | Payment fails, hold is released, failure notification is queued | Payment/refund integration tests |
+| Concurrent spend against one wallet | Only affordable payment succeeds; balance cannot become negative | PostgreSQL concurrency integration test |
+| Notification provider unavailable | Payment remains completed; retries eventually mark delivery undelivered | Notification and payment integration tests |
+| Duplicate asynchronous callback | Repeated completion callback is ignored and audited | TopUpNet callback integration test |
+| Settlement disagrees with payment state | Reconciliation reports discrepancy for operator review | Reconciliation integration test |
+| Add a biller adapter | Adapter discovery works without changing payment processing | Adapter factory test |
+
+### Coverage
+
+The JaCoCo report available in this workspace shows **437 covered lines out of 463 feature-domain lines (94.4%)**, above the configured 70% feature-domain threshold. The CI summary uses a broader scope that also includes biller adapters, so its percentage is not directly comparable to the domain-only gate. GitHub Actions uploads the HTML report as the `backend-coverage` artifact.
+
+The 100 requests/second workload has not been measured; no throughput result is claimed.
+
+### TDD evidence
+
+Tests and a CI coverage gate exist, but the current commit history does not clearly demonstrate a failing test first, implementation second, and cleanup third for at least three features. This report does not claim the requested red-green-refactor commit evidence. This is an evidence gap, separate from the current test suite.
+
+## 6. Design patterns
+
+The [Design Patterns Catalogue](design/design-patterns.md) documents six patterns and includes the problem, pre-refactor approach, AI prompt/answer summary, critique, final design, and source-folder mapping.
+
+| Pattern | Applied purpose | Main source area |
+| --- | --- | --- |
+| State | Enforce legal payment transitions and safe duplicate outcomes | `features/paymentprocessing/domain/` |
+| Adapter + Factory | Hide biller protocols behind a stable interface | `features/billerintegration/` |
+| Strategy | Select configurable fee calculation rules | `features/feeconfig/` |
+| Chain of Responsibility | Run fraud/limit checks in order and stop on rejection | `features/fraudchecks/domain/` |
+| Observer / event-driven | Deliver outcomes to notifications and reconciliation | `features/notifications/`, `features/reconciliation/`, `shared/messaging/` |
+
+The catalogue also covers Command for bounded retries of `Unknown` payments. The five patterns above satisfy the required count.
+
+## 7. ElectroCo API v2 change request
+
+Because the assignment did not provide a complete production wire specification, the implementation defines a local mock v2 contract: `payment_reference`, `account_id`, integer `amount_piasters`, and `request_signature` (HMAC-SHA256 over the documented fields). This is not an externally verified ElectroCo API.
+
+Exactly these five files changed for the request:
+
+1. `backend/src/main/java/com/paylink/backend/features/billerintegration/infrastructure/adapter/ElectroCoAdapter.java`
+2. `backend/src/main/java/com/paylink/backend/features/billerintegration/infrastructure/adapter/ElectroCoV2Request.java`
+3. `backend/src/main/java/com/paylink/backend/features/billerintegration/infrastructure/adapter/ElectroCoV2RequestFactory.java`
+4. `backend/src/main/resources/application.properties`
+5. `backend/src/test/java/com/paylink/backend/features/billerintegration/infrastructure/adapter/ElectroCoV2RequestFactoryTests.java`
+
+See the [ElectroCo v2 change report](change-requests/electroco-v2.md) for the full contract. Payment processing, wallet, fees, fraud checks, and reconciliation were not modified for it.
+
+## 8. CI, deployment, and rollback
+
+The [GitHub Actions workflow](../.github/workflows/ci.yml) runs backend Maven verification against PostgreSQL, creates/uploads JaCoCo output, lints/builds the frontend, and builds backend/frontend Docker images. On pushes to `main`, it starts the full Compose application and checks the backend health endpoint and frontend response.
+
+The `main` deployment runs on a temporary GitHub-hosted runner and is torn down after the health check. It verifies that the stack starts but does **not** leave a persistent team deployment. A maintained team host or self-hosted runner and a deployment job targeting it are still needed for that requirement.
+
+For a persistent Compose host, record the known-good commit and back up PostgreSQL before a release. If health checks fail, return to that commit, rebuild/restart Compose, and check `/actuator/health`. Review Flyway migration compatibility before rolling application code back; schema changes may require restoring the pre-deployment database backup. The [Deployment Comparison](deployment-comparison.md) contains the rollback commands.
+
+## 9. AI use and lessons
+
+The [prompt log](prompt-log.md) contains **11 interactions**: **1 accepted without changes and 10 fixed or rejected** after review. Six entries dated December 15-18 each record an AI suggestion that was corrected or rejected. Examples include Spring dependencies suggested for domain code, event publishing before transaction commit, blocking `Thread.sleep` retries, a database constraint incompatible with terminal notification states, and fraud checks outside the relevant lock.
+
+AI helped draft diagrams, test scaffolding, adapter boilerplate, and migration drafts. Review, compilation, tests, and domain invariants caught errors the suggestions missed. The lesson is to state constraints explicitly, check generated work against the domain model, and treat AI output as a draft rather than proof of correctness.
+
+## 10. Demo and supporting documents
+
+The [demo flow](../PAYLINK_DEMO_VIDEO_FLOW.md) covers a successful bill payment, failed payment and refund, and pipeline health check. The README provides local startup instructions and seeded demo-account guidance. Supporting evidence includes the [ADRs](adr/), [quality analysis](design/quality-analysis.md), [pattern catalogue](design/design-patterns.md), [requirements audit](requirements-implementation-audit.md), [prompt log](prompt-log.md), and [deployment comparison](deployment-comparison.md).

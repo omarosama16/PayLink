@@ -1,36 +1,42 @@
-# PayLink Deployment Comparison & Rollback Runbook
+# PayLink Deployment Comparison
 
-## 1. One-Page Deployment Comparison
+This comparison evaluates the local Docker Compose stack against a cloud virtual machine and a managed container service. Cost levels are relative, not vendor quotes: actual monthly prices vary with region, instance size, uptime, storage, backups, network traffic, and database/broker selection.
 
-| Dimension | Local Docker Compose (Current Stack) | Cloud Virtual Machine (e.g., AWS EC2 / Azure VM) | Managed Container Service (e.g., AWS ECS Fargate / Azure Container Apps / Cloud Run) |
-|---|---|---|---|
-| **Topology** | Single host running `postgres:17`, `rabbitmq:4-management`, `backend` (Spring Boot), and `frontend` (Next.js) via `docker-compose.yml`. | 1–2 Linux VMs running Docker Compose or systemd services; optionally paired with managed RDS PostgreSQL. | Serverless/managed container tasks for `backend` and `frontend`, managed PostgreSQL (RDS/Cloud SQL), and managed AMQP (Amazon MQ / CloudAMQP). |
-| **Estimated Monthly Cost** | **\$0** (runs on developer laptop or team self-hosted CI host; electricity/hardware already owned). | **~\$45–\$90/mo** (e.g. `t3.medium` 2 vCPU / 4 GB RAM VM ~\$30 + 30 GB EBS + optional managed DB ~\$25–\$45). | **~\$110–\$220/mo** (2 container services ~\$40–\$80 + Managed Postgres ~\$40–\$70 + Managed RabbitMQ ~\$30–\$50 + Load Balancer ~\$20). |
-| **Scaling** | **Vertical only**, capped by single host CPU/RAM; zero horizontal auto-scaling. Suitable for dev, demo, and grading (~100 req/s local burst). | **Manual vertical scaling** or scripted VM cloning; single PostgreSQL node limits write throughput without external RDS replicas. | **Automatic horizontal scaling** (CPU/RPS/queue-depth based) for stateless `backend` & `frontend` containers + Multi-AZ DB read replicas. |
-| **Operational Risk & Availability** | **High single-point-of-failure risk:** host reboot/sleep stops app, database, and RabbitMQ simultaneously; local disk backup is manual. | **Medium risk:** OS patching, TLS certificates, firewalling, and backup cron jobs are team-managed; single VM outage takes down stack. | **Low infrastructure risk:** automated health probes, zero-downtime rolling/blue-green deploys, automated DB backups/failover, built-in secrets manager. |
-| **When to Choose** | Phase 1–2 local grading, reproducible CI verification, and developer onboarding (`docker compose up --build`). | Early MVP / small pilot with predictable traffic and a tight budget where a single ops engineer manages one server. | Production fintech launch in Egypt where regulatory uptime, zero-downtime releases, and peak bill-day spikes matter. |
+## Options at a glance
 
----
+| Dimension | Local Docker Compose | Cloud virtual machine | Managed container service |
+| --- | --- | --- | --- |
+| **Example topology** | One developer/team host runs PostgreSQL, RabbitMQ, backend, and frontend containers. | One Linux VM runs Compose. PostgreSQL/RabbitMQ can stay on the VM or move to separate managed services. | Backend/frontend run as managed container services; PostgreSQL and RabbitMQ use managed offerings. |
+| **Recurring cost** | **Lowest cash cost** if hardware exists. Power, disk, maintenance, and backup effort remain costs. | **Low to medium.** VM uptime, storage, backups, bandwidth, monitoring, and optional managed services. | **Medium to high.** Container CPU/memory, database, broker, load balancer, logs, storage, and traffic can be separate charges. |
+| **Scaling** | Mostly vertical; no automatic horizontal scaling. Services compete for host resources. | Resize or add VMs manually. Multiple app instances need routing; database and broker still need capacity planning. | Easier horizontal scaling for stateless app containers. Database, broker, quotas, and minimum task counts still need planning. |
+| **Availability** | One host is a failure point; sleep, restart, disk, or network failure interrupts the stack. Backups/recovery are team-managed. | One VM is still a failure point. Team owns OS patching, firewall, TLS, monitoring, and backup recovery. | Provider manages more runtime operations and health checks. App, data, region, quota, and provider failures remain possible. |
+| **Security and operations** | Protect host and backups, restrict ports, update images, and keep secrets in local configuration. | Add VM hardening, SSH access, OS updates, firewall rules, certificates, and host monitoring. | Less host maintenance; configure IAM, network rules, managed secrets, identities, and provider observability. |
+| **Advantages** | Reproducible, simple, inexpensive for demos and grading. | Direct migration from Compose; control over host and deployment. | Less server maintenance; app-level scaling and managed integrations. |
+| **Main trade-off** | No high availability or autoscaling; depends on one machine. | Team owns operations and recovery; multi-node availability adds cost and complexity. | Higher recurring cost and provider-specific setup; managed infrastructure does not remove app failures. |
+| **Best fit** | Development, course demo, small internal use. | Small always-on pilot with an operator. | Production needs that justify managed operations and additional cost. |
 
-## 2. Local CI/CD Deployment & Rollback Procedure
+## Cost model and assumptions
 
-### Automated Local / CI Stack Deployment
-On every push to `main`, `.github/workflows/ci.yml` executes:
-1. **`backend` job:** `./mvnw -B clean verify` against PostgreSQL 17 (runs unit tests, 8 hard-case integration tests, and enforces >=70% JaCoCo line coverage on `features/*/domain/*`).
-2. **`frontend` job:** `npm ci`, `npm run lint`, and `npm run build`.
-3. **`images` job:** Builds `paylink/backend:ci` and `paylink/frontend:ci` Docker images.
-4. **`deploy-and-healthcheck` job (on `main`):** Tags prior images (`:previous`), starts the full stack with `docker compose up -d --build`, and polls `http://localhost:8080/actuator/health` (`{"status":"UP"}`) and `http://localhost:3000`.
+For a fair estimate, assume the same continuously available API/dashboard, one PostgreSQL database, one RabbitMQ broker, retained backups, and modest demo traffic. Monthly cost is the sum of:
 
-### Rollback Procedure (Verified Local / Self-Hosted Host)
-If a new deployment on `main` fails health checks or introduces a regression:
-1. **Restore previous Docker images** (when using tagged images) or check out the previous known-good git commit/tag (`final` or prior SHA):
-   ```powershell
-   docker compose down
-   git checkout <previous-known-good-tag-or-sha>
-   docker compose up -d --build
-   ```
-2. **Verify health after rollback:**
-   ```powershell
-   curl -fsS http://localhost:8080/actuator/health
-   ```
-3. **Database migration safety note:** Flyway migrations (`V1`–`V9`) are forward-only and additive (`ALTER COLUMN ... DROP NOT NULL`, `ADD COLUMN IF NOT EXISTS`). Because schema changes remain backward-compatible with the prior release, rolling back the application container does not require destructive database downgrades; if an emergency schema undo is ever required, restore from the pre-deploy `pg_dump` snapshot.
+`compute + database + broker + storage/backups + load balancer/network + monitoring/logs + operations`
+
+Local Compose looks cheapest when the host is already owned, but labor, electricity, replacement, and backup costs remain. A VM has a visible fixed compute charge and can be economical for a small always-on service. Managed containers usually cost more because compute, database, broker, routing, logs, and backups may be separate services. Get a quote for the target region and sizing before procurement; this report does not invent dollar figures.
+
+## Recommendation for PayLink
+
+Use Docker Compose on a team machine for coursework, demos, and repeatable local operation. It matches the repository's four-service topology. For an always-on shared endpoint, a single cloud VM is the simplest next step, with PostgreSQL backups stored outside the VM. Choose managed containers when independent app scaling or reduced host maintenance justifies the higher cost and provider configuration.
+
+## Current CI deployment and rollback
+
+GitHub Actions builds/tests the backend, lints/builds the frontend, builds both images, and on pushes to `main` starts Compose on a GitHub-hosted runner. It checks `/actuator/health` and the frontend response, then removes the temporary stack. This is a deployment smoke check, not a persistent team-host deployment. A persistent deployment needs a maintained team host or self-hosted runner and a job configured to deploy there.
+
+On a persistent Compose host, record the known-good commit and back up PostgreSQL before deployment. If health checks fail, return to that commit, rebuild, restart, and verify backend health:
+
+```bash
+git checkout <known-good-commit>
+docker compose up -d --build
+curl -fsS http://localhost:8080/actuator/health
+```
+
+Review Flyway migration compatibility before rolling back application code. If the previous version cannot work with the migrated schema, restore the pre-deployment database backup using the team's recovery procedure. The ephemeral CI job has no retained release to roll back to.
