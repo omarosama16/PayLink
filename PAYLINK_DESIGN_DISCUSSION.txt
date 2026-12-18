@@ -1,0 +1,930 @@
+PAYLINK - Architecture and Design Discussion Guide
+==================================================
+
+Date: 2026-12-18
+Project: PayLink - Bill-Payment and Digital Wallet System
+Purpose: Document the implemented architecture, design patterns, SOLID principles,
+ADRs, alternatives, quality attributes, risks, testing, deployment, and likely
+discussion questions.
+
+======================================================================
+1. System Overview
+======================================================================
+
+PayLink is a full-stack bill-payment and digital-wallet application.
+
+- Backend: Java 21, Spring Boot 4.2, PostgreSQL 17, RabbitMQ 4.
+- Frontend: Next.js 16, React 19, and TypeScript.
+- Local deployment: Docker Compose runs PostgreSQL, RabbitMQ, backend, and frontend.
+- CI/CD: GitHub Actions validates backend, frontend, Docker images, and stack health.
+
+The backend is a Layered Modular Monolith rather than an unstructured monolith.
+Business capabilities are divided into feature modules such as:
+
+- customer
+- wallet
+- billercatalog
+- billinquiry
+- paymentprocessing
+- agentcommission
+- fraudchecks
+- feeconfig
+- billerintegration
+- refund
+- notifications
+- reconciliation
+- audit
+
+Each feature owns the meaning and lifecycle of its records and exposes application or
+domain contracts to other features. Features do not directly access one another's
+internal JPA entities or persistence tables.
+
+======================================================================
+2. Architectural Style
+======================================================================
+
+The selected style is a Layered Modular Monolith with Clean Architecture principles.
+
+Dependency direction:
+
+Frameworks and drivers
+  -> Interface adapters
+  -> Application services
+  -> Domain model
+
+Typical layers:
+
+- API: REST controllers, request/response DTOs, and API mappers.
+- Application: use-case services, commands, ports, and orchestration.
+- Domain: entities, records, policies, state machines, and invariants.
+- Infrastructure: JPA entities/repositories, external adapters, RabbitMQ, and mappers.
+
+The domain is framework-free. It does not depend on Spring annotations, JPA, HTTP,
+or RabbitMQ. PostgreSQL, Spring MVC, RabbitMQ, and password/security frameworks are
+treated as replaceable infrastructure details.
+
+2.1 Why a modular monolith?
+
+The decision is documented in ADR-01.
+
+A modular monolith provides:
+
+- Single database transactions for payment state, wallet holds, fees, commissions,
+  and audit outcomes.
+- No network hop on the critical payment path.
+- Simple Docker Compose deployment and debugging.
+- Clear feature boundaries that allow later extraction into services.
+- Lower implementation and operational cost for the project scale.
+
+A microservices architecture was rejected as the initial design because it would
+require premature distributed transactions, sagas or compensation, distributed
+tracing, additional deployment operations, and more network latency.
+
+The database is shared today, but ownership is logical. A future extraction would
+require a service database, event contracts, and distributed consistency controls.
+
+======================================================================
+3. SOLID Principles
+======================================================================
+
+3.1 Single Responsibility Principle
+
+- PaymentStateHandlers enforce payment transitions.
+- Wallet enforces ledger movement and derived balance rules.
+- FeeCalculator selects and executes fee strategies.
+- Each FraudCheckHandler evaluates one rule.
+- Controllers handle HTTP concerns and delegate business work.
+- Biller adapters translate one external protocol.
+- NotificationService manages notification delivery and retry status.
+
+PaymentService is a coordination service that is intentionally fairly large. It
+currently combines idempotency, payment preparation, biller invocation, timeout,
+and state updates. If the application grows, these responsibilities can be split
+into smaller services.
+
+3.2 Open/Closed Principle
+
+- A new biller can be added as a BillerAdapter implementation.
+- A new fee algorithm can be added through FeeStrategy.
+- A new payment state can be registered in PaymentStateHandlers.
+- A new fraud rule can be added to the handler chain.
+
+Core payment logic does not need a switch for each biller or fee formula.
+
+Potential improvement: adapter selection should use an explicit biller code
+annotation or enum instead of deriving the code from the Java class name.
+
+3.3 Liskov Substitution Principle
+
+All implementations use shared contracts:
+
+- BillerAdapter implementations are interchangeable.
+- FraudCheckHandler implementations honor the common allowed/rejected result contract.
+- FeeStrategy implementations return a monetary BigDecimal result.
+- State handlers implement the same PaymentStateHandler transition contract.
+
+The implementation should document that null means an idempotent no-op, not an
+ordinary successful transition.
+
+3.4 Interface Segregation Principle
+
+Interfaces are purpose-specific:
+
+- BillerAdapter exposes protocol operations.
+- WalletService exposes wallet and ledger operations.
+- CustomerRepository exposes customer persistence needs.
+- NotificationRepository exposes notification persistence needs.
+- PaymentLockRepository, PaymentRiskRepository, and ReconciliationPaymentRepository
+  expose narrow application ports.
+
+If services become broader, they can be split into command and query interfaces.
+
+3.5 Dependency Inversion Principle
+
+Application and domain code depends on abstractions, such as BillerAdapter,
+WalletService, and repository interfaces. Infrastructure classes implement those
+abstractions using JPA or external systems.
+
+Examples:
+
+- Payment processing does not depend on ElectroCoAdapter.
+- WalletLedgerService implements WalletService.
+- CustomerRepositoryAdapter implements CustomerRepository.
+- NotificationRepositoryAdapter implements NotificationRepository.
+
+======================================================================
+4. Design Patterns
+======================================================================
+
+4.1 State Pattern
+
+Location:
+backend/src/main/java/com/paylink/backend/features/paymentprocessing/domain
+
+Classes:
+
+- PaymentState
+- PaymentStateHandler
+- PaymentStateHandlers
+- Eight concrete state handlers
+
+The payment lifecycle has eight states:
+
+1. Initiated
+2. FundsHeld
+3. SentToBiller
+4. Completed
+5. Failed
+6. Unknown
+7. Rejected
+8. Refunded
+
+PaymentStateHandlers uses an EnumMap to map each state to its behavior. Illegal
+transitions throw IllegalStateException.
+
+Important idempotent behavior:
+
+- A duplicate Completed callback is a no-op.
+- A duplicate Failed callback is a no-op.
+- A duplicate Rejected callback is a no-op.
+- A duplicate Refunded callback is a no-op.
+- Unknown can become Completed or Failed.
+- Unknown cannot refund directly.
+
+The pattern prevents scattered conditionals and makes the lifecycle testable.
+A switch-only implementation would be harder to extend and would duplicate rules.
+
+4.2 Adapter and Factory
+
+Location:
+backend/src/main/java/com/paylink/backend/features/billerintegration
+
+External protocols are isolated behind BillerAdapter:
+
+- ElectroCo: REST JSON v2, piastres, and HMAC-SHA256 signing.
+- AquaCo: SOAP/XML mock behavior.
+- TopUpNet: asynchronous accepted/callback behavior.
+- NetCo: batch CSV behavior.
+
+BillerAdapterFactory selects the implementation for a Biller.
+DefaultBillerAdapterFactory receives all Spring BillerAdapter beans and maps their
+class names to biller codes.
+
+Benefits:
+
+- Core payment logic never formats SOAP/XML or provider-specific JSON.
+- Biller protocol details stay in the biller integration module.
+- ElectroCo v2 required changes only in that module and configuration.
+- Adding a biller does not require a switch in payment processing.
+
+An explicit biller-code annotation or enum would be more robust than class-name matching.
+
+4.3 Strategy Pattern
+
+Location:
+backend/src/main/java/com/paylink/backend/features/feeconfig
+
+Strategies:
+
+- FixedFeeStrategy
+- PercentageFeeStrategy
+- TieredFeeStrategy
+- PromotionFeeStrategy
+
+FeeCalculator first checks an active promotion. It then finds a matching database
+FeeRule and instantiates the matching strategy. If no rule matches, it uses a
+category default.
+
+All money is represented with BigDecimal. The result is rounded to scale two using
+RoundingMode.HALF_UP.
+
+Benefits:
+
+- No fee-specific branching in payment or inquiry services.
+- Fees and limits can change from database configuration.
+- Promotion logic is centralized.
+
+A table-driven policy would be simpler for parameter-only differences. Strategy is
+appropriate because the formulas themselves differ.
+
+4.4 Chain of Responsibility
+
+Location:
+backend/src/main/java/com/paylink/backend/features/fraudchecks/domain
+
+The chain is:
+
+BlockedAccountCheck
+  -> SinglePaymentLimitCheck
+  -> DailyLimitCheck
+  -> VelocityCheck
+
+Each check evaluates one rule and returns an allowed or rejected result. The chain
+is fail-fast: the first rejection stops further processing.
+
+setNext prevents a handler from linking to itself or creating a cycle. The chain is
+built inside a per-customer database lock to serialize fraud, daily-limit, velocity,
+and hold checks.
+
+4.5 Observer and Event-Driven Messaging
+
+Locations:
+
+- features/notifications/application/PaymentOutcomeEvent.java
+- shared/messaging/RabbitPaymentOutcomeBridge.java
+- shared/messaging/RabbitEventConfiguration.java
+- Rabbit notification and reconciliation listeners
+
+Payment processing publishes an event after transaction commit.
+
+With the rabbitmq profile:
+
+- RabbitPaymentOutcomeBridge sends a PaymentOutcomeMessage to
+  exchange paylink.events.
+- routing key: payment.outcome
+- durable notification queue: paylink.notifications
+- durable reconciliation queue: paylink.reconciliation
+
+Without the rabbitmq profile, NotificationEventListener handles the event inside
+the JVM. This is useful for unit and fast integration tests.
+
+Benefits:
+
+- SMS or reconciliation failures do not fail a payment.
+- Notification and reconciliation work is not on the critical HTTP path.
+- Other consumers can subscribe without changing payment processing.
+
+Limits:
+
+- Publishing after commit is not atomic with the database commit.
+- An application crash between commit and publish can lose an event.
+- RabbitMQ delivery is not currently guaranteed by a transactional outbox.
+- Future production delivery should add an outbox, inbox/deduplication, and dead-letter queue.
+
+4.6 Command Pattern
+
+Location:
+backend/src/main/java/com/paylink/backend/features/paymentprocessing
+
+RetryPolicy stores a bounded retry policy:
+
+- Attempt 1: 1 minute
+- Attempt 2: 5 minutes
+- Attempt 3: 15 minutes
+
+RetryCommand encapsulates one Unknown-payment status re-query.
+The scheduler selects due Unknown payments and executes one command per payment.
+It does not use Thread.sleep in a worker thread.
+
+After three attempts, payment resolution waits for a callback or nightly reconciliation.
+
+4.7 Repository and Port/Adapter Patterns
+
+Examples:
+
+- CustomerRepository -> CustomerRepositoryAdapter
+- WalletService -> WalletLedgerService
+- NotificationRepository -> NotificationRepositoryAdapter
+- PaymentRiskRepository
+- PaymentLockRepository
+- ReconciliationPaymentRepository
+
+These interfaces decouple application/domain code from JPA and database details.
+
+4.8 Data Transfer Object and Mapper Patterns
+
+REST DTOs isolate HTTP contracts from domain entities.
+MapStruct mappers convert:
+
+- Entities to domain objects.
+- Domain objects to API responses.
+- JPA records to report models.
+
+======================================================================
+5. Wallet and Ledger Invariants
+======================================================================
+
+The append-only ledger is an accepted architecture decision documented in ADR-03.
+
+Ledger entry types:
+
+- TOP_UP
+- HOLD
+- RELEASE_HOLD
+- DEBIT
+- FEE_INCOME
+- COMMISSION
+- REFUND
+
+The wallets table stores wallet identity and customer ownership, not mutable
+available_balance or held_balance columns.
+
+Available and held balances are derived from ledger entries.
+
+Available balance is the sum of credits and reversals minus HOLD entries.
+Held balance is the sum of HOLD entries minus RELEASE_HOLD and DEBIT entries.
+
+Benefits:
+
+- Complete audit trail.
+- No mutable balance drift.
+- Refund and release actions are explicit ledger movements.
+- Reconciliable financial history.
+
+Cost:
+
+- Balance calculation scans a wallet's ledger entries.
+- A high-volume wallet may eventually need snapshots or archived checkpoints.
+
+5.1 Concurrency controls
+
+The system uses:
+
+- PESSIMISTIC_WRITE row locks on wallet records.
+- PostgreSQL advisory locks such as pg_advisory_xact_lock.
+- Idempotency keys.
+- Append-only hold, debit, release, refund, fee, and commission entries.
+
+These controls prevent lost updates and concurrent overspending.
+
+Database locks are short-lived. External biller calls do not run while a wallet
+lock or database transaction is held.
+
+5.2 Consistency guarantees and keys
+
+Consistency is strongest inside the PostgreSQL-backed payment and wallet path. The
+payment request is split into database transactions around the external biller call:
+
+1. Payment initiation validates the request and stores an Initiated payment in a
+   transaction.
+2. Preparation opens a transaction, serializes the customer's risk checks, locks
+   the wallet row, writes the HOLD ledger entry, and advances the payment state.
+3. The biller call runs outside the database transaction and outside wallet locks.
+4. A final transaction records the confirmed outcome and captures or releases the
+   matching hold. An uncertain provider response leaves the payment Unknown and
+   keeps its hold until a callback or reconciliation resolves it.
+
+The identifiers have separate purposes:
+
+- `idempotencyKey`: a client-generated UUID for one payment intent. It is stored in
+  `payments.idempotency_key`, which has a database UNIQUE constraint. Before
+  creating a payment, PaymentService acquires a PostgreSQL transaction-scoped
+  advisory lock using `hashtextextended(idempotencyKey, 0)`, then checks for an
+  existing payment. Repeating the same key and same request returns the existing
+  payment; reusing it for different request data is rejected. The customer bill
+  payment UI keeps this key for the displayed quote and prevents resubmitting after
+  a successful response.
+- Customer serialization key: `customer:<customer UUID>`, also hashed for a
+  transaction-scoped advisory lock. This serializes velocity/daily-limit evaluation
+  and wallet-hold preparation for concurrent payments belonging to one customer.
+- Payment reference: `PL-<random UUID>`, unique in `payments.reference`. This is
+  the public payment identifier and the correlation reference used by wallet
+  HOLD/DEBIT/RELEASE entries, payment history, biller processing, and reconciliation.
+- Wallet identity: each customer owns one wallet (`wallets.customer_id` is UNIQUE).
+  Wallet rows are selected with `PESSIMISTIC_WRITE` while ledger movements are
+  checked and appended, so concurrent debits cannot both spend the same available
+  balance.
+- Ledger movement identity: the logical deduplication/correlation tuple is
+  `(wallet_id, reference, type)`. Top-up, refund, commission, and fee-income paths
+  check for an already-recorded movement under the wallet row lock. Payment holds
+  reject an existing HOLD with the same payment reference; capture/release must
+  match the remaining hold. Ledger rows are append-only; corrections are represented
+  by compensating entries instead of rewriting history.
+- Transition identity: each state change has its own UUID and is appended to
+  `payment_transitions`; the payment row is locked before preparation or outcome
+  handling, and terminal/duplicate outcomes are treated as idempotent no-ops.
+
+These are at-least-once-safe database operations, not a claim of global
+exactly-once processing. The external biller is outside PostgreSQL's transaction,
+so timeouts can leave an Unknown payment for bounded retry/reconciliation. Events
+are published after commit; because there is no transactional outbox yet, a process
+crash between commit and event publication can still lose a notification or
+reconciliation event. See ADR-02 for that remaining distributed-consistency limit.
+
+======================================================================
+6. Payment Flow
+======================================================================
+
+1. Receive a payment request.
+2. Check the idempotency key.
+3. Load customer, biller, service, fee configuration, agent, and wallet.
+4. Create or find the payment.
+5. Run fraud and limit checks under a customer lock.
+6. Place a wallet HOLD entry.
+7. Transition from Initiated to FundsHeld.
+8. Transition to SentToBiller.
+9. Invoke the biller adapter.
+10. Apply a 10-second timeout.
+11. Transition to Completed, Failed, or Unknown.
+
+Completed:
+
+- Capture the hold.
+- Record commissions and fee income where applicable.
+
+Failed:
+
+- Release the hold.
+- Preserve the failure reason.
+
+Unknown:
+
+- Keep the hold.
+- Schedule bounded re-queries.
+- Wait for a callback or settlement reconciliation.
+- Do not refund automatically.
+
+Unknown is not automatically failed because the biller response may have been lost
+after the payment was accepted.
+
+======================================================================
+7. Reconciliation and Refund
+======================================================================
+
+Settlement files are imported and compared with payment outcomes.
+
+Possible results include:
+
+- Match
+- Missing payment
+- Discrepancy
+- Failed payment recorded as paid
+
+A discrepancy is retained as an auditable reconciliation record.
+
+Refunds require explicit support review for completed-payment refunds.
+The refund process reverses applicable wallet and commission/fee movements.
+
+Unknown hold resolution must not be confused with optional refund of a completed
+payment.
+
+======================================================================
+8. Architecture Decision Records
+======================================================================
+
+ADR-01 - Modular Monolith vs. Microservices
+
+Status: Accepted.
+
+Decision:
+- Use a layered modular monolith with strict feature boundaries.
+
+Consequences:
+- Strong single-database consistency.
+- Simple deployment.
+- Lower network latency.
+- Shared runtime and shared database remain operational tradeoffs.
+- Future extraction is possible but requires additional infrastructure.
+
+ADR-02 - Spring Events vs. RabbitMQ
+
+Status: Accepted and implemented.
+
+Decision:
+- Use RabbitMQ for notifications and reconciliation in the rabbitmq profile.
+- Retain an in-process Spring event listener outside RabbitMQ profile tests.
+- Publish through a TransactionalEventListener after commit.
+
+Consequences:
+- Notifications and reconciliation are decoupled from payment transactions.
+- Queue buffering survives consumer restart.
+- It is not a crash-safe outbox architecture.
+
+Future review triggers:
+- Horizontal backend deployments.
+- Strong at-least-once or exactly-once requirements.
+- Event replay, DLQ, and schema-versioning needs.
+
+ADR-03 - Data Ownership and Append-Only Ledger
+
+Status: Accepted and enforced.
+
+Decision:
+- Each feature logically owns its tables and exposes application contracts.
+- Store ledger movements instead of mutable wallet balances.
+
+Consequences:
+- High auditability.
+- Prevented balance drift.
+- Ledger scanning cost.
+- Later balance snapshots or analytics stores may be required at larger scale.
+
+======================================================================
+9. Security
+======================================================================
+
+Current implementation:
+
+- Spring Security
+- HTTP Basic authentication
+- Stateless sessions
+- BCryptPasswordEncoder
+- Method security
+- CSRF disabled for the stateless API
+- Public health, Swagger, registration, catalog, and callback paths
+- Authenticated access for protected API endpoints
+
+Staff roles distinguish admin and support permissions.
+
+Production improvements:
+
+- Replace HTTP Basic with OAuth2/OIDC or short-lived tokens.
+- Require HTTPS/TLS.
+- Store secrets in a managed secrets vault.
+- Validate biller callback signatures and timestamps.
+- Add callback nonce/replay protection.
+- Add rate limiting and brute-force protection.
+- Add security and audit logs.
+- Add centralized certificate and secret rotation.
+
+======================================================================
+10. Frontend Architecture
+======================================================================
+
+The frontend is a Next.js dashboard organized into components:
+
+- Overview
+- Customer management
+- Agent management
+- Catalog
+- Bill inquiry
+- Wallet
+- Payments
+- Refunds
+- Operations
+- API Explorer
+
+The HTTP helper:
+
+- Adds Basic authorization.
+- Sets JSON content type.
+- Uses the /backend proxy.
+- Parses JSON or text responses.
+- Raises an Error for non-success responses.
+
+The current state management is appropriate for the dashboard scope. A growing
+application may benefit from shared authentication hooks and server-state caching.
+
+======================================================================
+11. Quality Attributes
+======================================================================
+
+Performance
+
+The target is 100 payments per second for one minute against mock billers.
+
+Supporting decisions:
+
+- Short database transactions.
+- Separate payment initiation, lock preparation, and external biller calls.
+- A 10-second biller timeout.
+- RabbitMQ for notification and reconciliation offloading.
+- Indexes for payment, wallet, ledger, notification, and reconciliation queries.
+
+A real load test is still required to provide evidence for the 100-payments-per-second claim.
+
+Availability
+
+Supporting decisions:
+
+- Biller timeout converts slow calls to Unknown.
+- Unknown holds remain available for bounded retries.
+- SMS or reconciliation failures do not roll back payments.
+- Notification retries are bounded.
+- Docker healthchecks prevent premature traffic.
+
+Current single points of failure:
+
+- One PostgreSQL container.
+- One RabbitMQ container.
+- One backend container.
+- One frontend container.
+
+Modifiability
+
+Supporting decisions:
+
+- Adapter, Factory, and Strategy patterns.
+- Feature-package boundaries.
+- Database-driven fee and limit configuration.
+- Profile-gated notification behavior.
+- Adding a biller is isolated in billerintegration.
+
+======================================================================
+12. Database and Migrations
+======================================================================
+
+Flyway migrations:
+
+- V1: initial schema
+- V2: refunds
+- V3: catalog and configuration seeds
+- V4: payment account details
+- V5: platform revenue wallet
+- V6: notification retry and deduplication
+- V7: customer password hash
+- V8: reconciliation outcomes
+- V9: Phase 2 logic fixes
+
+Money fields use NUMERIC(19,2), timestamps use timezone-aware types, and identities
+use UUIDs.
+
+V9 includes:
+
+- payment next_retry_at
+- reconciliation payment reference width changes
+- notification next_attempt_at relaxation
+
+Migrations are designed to be forward/additive. Destructive migration rollback would
+require a database backup or a separate rollback plan.
+
+======================================================================
+13. Testing and CI
+======================================================================
+
+The test suite covers:
+
+- Payment state machines
+- Wallet ledger operations
+- Fraud chains
+- Fee strategies
+- Refund behavior
+- Notification retries
+- Reconciliation
+- Biller adapters and factory
+- Security ownership
+
+The eight hard cases cover:
+
+1. Duplicate idempotency key.
+2. Biller timeout.
+3. Definitive biller refusal.
+4. Concurrent overspending.
+5. SMS provider outage.
+6. Duplicate TopUpNet callback.
+7. Settlement discrepancy.
+8. Adding a new biller.
+
+JaCoCo enforces at least 70% domain line coverage. The final report cites a 93.6%
+snapshot, but the latest generated report should be checked before quoting coverage.
+
+CI runs:
+
+- Maven clean verify against PostgreSQL.
+- Frontend npm ci, lint, and build.
+- Backend and frontend Docker image builds.
+- Full-stack deployment and health checks on push to main.
+
+Recommended additional evidence:
+
+- Real 100-RPS load test.
+- RabbitMQ outage and recovery test.
+- Adapter contract tests.
+- End-to-end Playwright or browser test.
+- Migration test on non-empty database data.
+
+======================================================================
+14. Deployment and Rollback
+======================================================================
+
+Docker Compose is suitable for local development, CI, demos, and grading.
+
+The deployment stack includes:
+
+- PostgreSQL healthcheck
+- RabbitMQ healthcheck
+- Backend actuator healthcheck
+- Frontend dependency on backend health
+
+Alternative deployment options:
+
+- VM: medium cost and medium operational risk.
+- Managed containers: horizontal scaling and managed dependencies.
+- Docker Compose: lowest cost but highest host-level single-point-of-failure risk.
+
+Rollback procedure:
+
+1. Run docker compose down.
+2. Check out the previous known-good tag or commit.
+3. Rebuild and restart Docker Compose.
+4. Verify backend and frontend health.
+
+Application rollback alone is not sufficient if a migration is not backward-compatible.
+Production rollback requires database snapshots and a migration undo strategy.
+
+======================================================================
+15. Known Risks and Improvements
+======================================================================
+
+1. RabbitMQ publish is not atomic with database commit.
+   Improvement: transactional outbox and inbox/deduplication.
+
+2. Wallet balance calculation scans ledger entries.
+   Improvement: periodic balance snapshots if volume grows.
+
+3. PostgreSQL and RabbitMQ are single instances.
+   Improvement: managed HA services or replicated deployments.
+
+4. HTTP Basic is not production-grade authentication.
+   Improvement: OAuth2/OIDC, TLS, vault, and secret rotation.
+
+5. Adapter matching relies on Java class names.
+   Improvement: explicit biller code metadata.
+
+6. Scheduled retries may duplicate work if multiple backend instances run.
+   Improvement: distributed scheduling or row leasing.
+
+7. External callbacks need replay protection.
+   Improvement: signature, timestamp, nonce, and idempotency checks.
+
+8. Event delivery requires stronger consumer guarantees.
+   Improvement: DLQ, retry metadata, and versioned schemas.
+
+9. The payment service is growing and coordinates many concerns.
+   Improvement: split orchestration into focused use-case services.
+
+10. The 100-RPS target lacks a recorded load-test report.
+
+11. UML diagrams and the implementation must remain synchronized.
+
+12. Logical feature ownership can become false if features write shared tables directly.
+
+======================================================================
+16. AI Usage Lessons
+======================================================================
+
+Documented in docs/prompt-log.md, docs/design/design-patterns.md, and
+docs/final-report.md.
+
+AI was useful for:
+
+- DTO boilerplate
+- Flyway migration skeletons
+- Test scaffolding
+- Initial diagrams and documentation
+
+AI answers required correction in several areas:
+
+- Domain entities accidentally coupled to Spring.
+- Duplicate callbacks treated as errors instead of no-ops.
+- Switch-based biller factory instead of Spring bean discovery.
+- Floating-point use for money.
+- Fraud chain executed outside database locks.
+- Events published before transaction commit.
+- Incorrect RabbitMQ starter dependency.
+- Thread.sleep in scheduled retry logic.
+- NOT NULL notification retry field conflicting with terminal states.
+
+The lesson is that AI accelerates implementation but does not replace explicit
+constraints, tests, compiler validation, domain review, and code review.
+
+======================================================================
+17. Likely Discussion Questions
+======================================================================
+
+Why modular monolith instead of microservices?
+
+It provides database atomicity, low latency, and simple operations while preserving
+feature boundaries. Microservices add distributed consistency and deployment cost
+without a current scaling need.
+
+How are double charges prevented?
+
+By idempotency keys, PESSIMISTIC_WRITE locks, advisory locks, ledger holds, and
+idempotent state handlers.
+
+What happens on biller timeout?
+
+The payment becomes Unknown, the wallet hold remains, bounded retries are scheduled,
+and reconciliation remains the fallback resolver.
+
+Why is Unknown not refunded automatically?
+
+The biller may have accepted the payment even if the response was lost. Unknown is
+treated as ambiguous until callback, re-query, or settlement resolution.
+
+How are SMS failures isolated?
+
+SMS delivery is after-commit and RabbitMQ/observer-driven. It cannot fail or roll
+back a completed payment.
+
+Why are balances not stored?
+
+Stored balances create drift and lost-update risk. Balances are derived from an
+append-only immutable ledger.
+
+Why is BigDecimal used?
+
+Exact decimal arithmetic avoids floating-point rounding and corruption.
+
+How is a new biller added?
+
+Implement BillerAdapter, register it as a Spring bean, and supply the biller code.
+No biller-specific switch is needed in payment processing.
+
+Why use RabbitMQ?
+
+It provides durable queues and independent fan-out for notifications and
+reconciliation with lower operational complexity than Kafka for the project scale.
+
+Is RabbitMQ delivery fully transactional?
+
+No. It currently provides a decoupled after-commit publish, not a transactional
+outbox. This should be improved for strong crash consistency.
+
+Is the architecture ready for microservices?
+
+The feature boundaries are suitable for later extraction, but production extraction
+would require service databases, outbox/inbox messaging, distributed consistency,
+strong authentication, and observability.
+
+======================================================================
+18. Key Reference Files
+======================================================================
+
+- docs/design/architecture.md
+- docs/design/design-patterns.md
+- docs/design/module-boundaries.md
+- docs/design/quality-analysis.md
+- docs/adr/ADR-01-modular-monolith-vs-microservices.md
+- docs/adr/ADR-02-event-driven-notifications-and-reconciliation.md
+- docs/adr/ADR-03-data-ownership-and-append-only-ledger.md
+- docs/change-requests/electroco-v2.md
+- docs/final-report.md
+- docs/prompt-log.md
+- docs/deployment-comparison.md
+- README.md
+- .github/workflows/ci.yml
+- docker-compose.yml
+- backend/pom.xml
+- backend/src/main/resources/application.properties
+
+======================================================================
+19. Final Summary
+======================================================================
+
+PayLink is a modular monolith with clear feature boundaries, framework-independent
+domain policies, an append-only wallet ledger, a strict payment state machine,
+protocol adapters, fee strategies, fraud handler chain, bounded retries, and
+RabbitMQ event consumers.
+
+The strongest design properties are:
+
+- Strong payment and wallet consistency.
+- Idempotency and concurrency control.
+- Financial auditability.
+- Protocol isolation.
+- Runtime fee/configuration modifiability.
+- Side-effect isolation.
+- Testable domain policies.
+
+The main tradeoffs are:
+
+- Shared database and runtime simplify the critical path but create SPOFs.
+- Append-only ledgers improve auditability but require ledger aggregation.
+- RabbitMQ decouples side effects but needs an outbox for crash consistency.
+- HTTP Basic and local Compose deployment are suitable for demo, not production HA.
+
+The implementation is suitable for a Phase 1/2 student project and is structurally
+ready for production hardening through stronger authentication, HA, load evidence,
+event delivery guarantees, and observability.

@@ -12,8 +12,14 @@ public interface WalletService {
     Wallet getWallet(UUID customerId);
     /** Append a successful simulated top-up. */
     LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference);
+    /** Append a top-up recording the initiating actor (customer, agent, or staff). */
+    default LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference, UUID actorId, String actorRole) {
+        return topUp(customerId, amount, reference);
+    }
     /** Place a concurrency-safe hold. */
     LedgerEntry hold(UUID customerId, BigDecimal amount, String reference);
+    /** Place a hold under the wallet lock, returning false if another payment used the remaining balance. */
+    boolean tryHold(UUID customerId, BigDecimal amount, String reference);
     /** Release a payment hold after confirmed biller failure. */
     LedgerEntry releaseHold(UUID customerId, BigDecimal amount, String reference);
     /** Capture a payment hold after confirmed biller success. */
@@ -22,6 +28,9 @@ public interface WalletService {
     LedgerEntry refundForApprovedRequest(UUID customerId, BigDecimal amount, String reference, UUID supportId);
     LedgerEntry creditCommission(UUID agentId, BigDecimal amount, String reference);
     LedgerEntry recordFeeIncome(BigDecimal amount, String reference);
+    default LedgerEntry reverseFeeIncome(BigDecimal amount, String reference, UUID actorId, String actorRole) {
+        return null;
+    }
     LedgerEntry reverseCommission(UUID agentId, BigDecimal amount, String reference);
     LedgerEntry reverseCommission(UUID agentId, BigDecimal amount, String reference, UUID supportId);
 }

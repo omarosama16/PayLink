@@ -34,6 +34,7 @@ abstract class AbstractMockBillerAdapter implements BillerAdapter {
     @Override
     public BillerPaymentResult payBill(Payment payment) {
         if (payment == null) throw new IllegalArgumentException("Payment is required");
+        applySimulatedDelay(payment.getAccountFields().get("mockDelayMs"));
         String outcome = payment.getAccountFields().getOrDefault("mockOutcome", "SUCCESS");
         boolean failed = "FAIL".equalsIgnoreCase(outcome)
             || (payment.getAccountReference() != null && payment.getAccountReference().startsWith("FAIL"));
@@ -42,6 +43,19 @@ abstract class AbstractMockBillerAdapter implements BillerAdapter {
         outcomes.put(payment.getReference(), state);
         String reason = failed ? payment.getAccountFields().getOrDefault("mockFailureReason", "Mock biller refused the payment") : "Mock payment accepted";
         return new BillerPaymentResult(billerReference(payment), state, reason);
+    }
+
+    protected void applySimulatedDelay(String delayMsValue) {
+        if (delayMsValue == null || delayMsValue.isBlank()) return;
+        long delayMs;
+        try { delayMs = Long.parseLong(delayMsValue.trim()); }
+        catch (NumberFormatException error) { throw new IllegalArgumentException("mockDelayMs must be an integer"); }
+        if (delayMs <= 0) return;
+        try { Thread.sleep(delayMs); }
+        catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Biller call interrupted", interrupted);
+        }
     }
 
     @Override

@@ -10,6 +10,7 @@ public interface PaymentRiskRepository {
     BigDecimal sumEligibleDailyAmount(UUID customerId, Instant start, Instant end);
     long countAttempts(UUID customerId, Instant start, Instant end);
     List<UnknownPayment> findOldestUnknownPayments(int limit);
+    List<UnknownPayment> findDueUnknownPayments(int maxAttempts, Instant now, int limit);
 
-    record UnknownPayment(String reference, UUID serviceId) {}
+    record UnknownPayment(UUID id, String reference, UUID serviceId, int retryCount) {}
 }

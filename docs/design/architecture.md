@@ -4,9 +4,9 @@
 * **Project:** PayLink Bill-Payment & Digital Wallet Backend
 * **Course:** Software Design — Year Work Project
 * **Author:** Mohamed Ahmed (Architecture Lead)
-* **Date:** 2026-11-24
-* **Status:** Phase 1 Architectural Baseline (Approved)
-* **Brief & Task References:** Brief Section 3.4 (p. 10), Task Distribution A7 (p. 4)
+* **Date:** 2026-11-24 (updated 2026-12-18 for Phase 2 completion)
+* **Status:** Phase 2 Implemented (Modular Monolith + RabbitMQ Event-Driven Evolution)
+* **Brief & Task References:** Brief Section 3.4 (p. 10), Section 4 Phase 2 Item 4 (p. 12)
 
 ---
 
@@ -110,35 +110,34 @@ PayLink strictly enforces **The Dependency Rule** from Clean Architecture (Rober
 
 ---
 
-## 3. Phase 2 Architectural Evolution (Roadmap)
+## 3. Phase 2 Architectural Evolution (Implemented)
 
-While Phase 1 establishes the Modular Monolith baseline with in-process event dispatching (`Spring ApplicationEventPublisher` / direct observer calls), **Phase 2 will evolve the architecture toward an event-driven style** for high-latency and asynchronous operations:
+In Phase 2, PayLink evolved **Notifications** and **Reconciliation** to an asynchronous event-driven style backed by **RabbitMQ** (`rabbitmq:4-management` in `docker-compose.yml`, active under `SPRING_PROFILES_ACTIVE=rabbitmq`):
 
 ```
 +---------------------------+                      +-----------------------------+
-|    Payment Processing     |                      |       Message Broker        |
-|  (Completes core payment  | -- publish events -> |   (RabbitMQ / Kafka via     |
-|   and commits ledger)     |                      |      Docker Compose)        |
+|    Payment Processing     |                      |       RabbitMQ Broker       |
+|  (Completes core payment  | -- AFTER_COMMIT ---> |   Topic Exchange:           |
+|   and commits ledger)     |    JSON Event        |   paylink.events            |
 +---------------------------+                      +--------------+--------------+
                                                                   |
                                       +---------------------------+---------------------------+
                                       |                                                       |
                                       v                                                       v
                        +-----------------------------+                         +-----------------------------+
-                       |    Notifications Service    |                         |   Reconciliation Service    |
-                       |  (Asynchronous SMS / Push   |                         |  (Nightly file processing   |
-                       |   with 3x retries & DLQ)    |                         |   & discrepancy analytics)  |
+                       |    Notifications Consumer   |                         |   Reconciliation Consumer   |
+                       | Queue: paylink.notifications|                         | Queue: paylink.reconciliation|
+                       | (SMS/Push + 3x retries)     |                         | (Outcome read projection)   |
                        +-----------------------------+                         +-----------------------------+
 ```
 
-### 3.1 Key Evolution Pillars for Phase 2:
-1. **Asynchronous Message Broker Integration:**
-   * Notifications (`SMS`, `Push`, `Email`) and nightly Reconciliation will be decoupled from the core HTTP request-response cycle using a message broker (RabbitMQ or Kafka) running inside `docker-compose.yml`.
-   * A failure or latency spike in the third-party SMS provider will not delay or fail payment processing.
-2. **Transactional Outbox Pattern:**
-   * To prevent dual-write inconsistencies between the PostgreSQL ledger and the message broker, events will be written to an `outbox_events` table within the same database transaction that captures the payment hold, then dispatched asynchronously.
-3. **Architecture Decision Records (ADRs):**
-   * As required by Section 4 (Phase 2 Item 4) of the brief, three comprehensive ADRs will be created in `/docs/adr/`:
-     * **ADR-01:** Monolith-first modular architecture vs. Microservices (Architecture Style).
-     * **ADR-02:** In-memory events vs. External Message Broker for Notifications & Reconciliation (How Modules Communicate).
-     * **ADR-03:** Data Ownership across Modules & Immutable Ledger Storage (Who owns which tables/data vs. shared database access, and append-only ledger vs. stored balances).
+### 3.1 Key Evolution Decisions (Implemented & Documented):
+1. **Asynchronous Message Broker Integration (`shared/messaging/`):**
+   * `RabbitEventConfiguration` declares topic exchange `paylink.events` and durable queues `paylink.notifications` and `paylink.reconciliation`.
+   * `RabbitPaymentOutcomeBridge` publishes `PaymentOutcomeMessage` after transaction commit (`TransactionPhase.AFTER_COMMIT`), consumed independently by `RabbitNotificationEventListener` and `RabbitReconciliationEventListener`.
+   * When the `rabbitmq` profile is inactive (e.g., fast unit/integration runs), `NotificationEventListener` handles `PaymentOutcomeEvent` in-process after commit.
+2. **Architecture Decision Records (ADRs) & Quality Analysis:**
+   * [`/docs/adr/ADR-01-modular-monolith-vs-microservices.md`](../adr/ADR-01-modular-monolith-vs-microservices.md): Layered Modular Monolith vs. Microservices.
+   * [`/docs/adr/ADR-02-event-driven-notifications-and-reconciliation.md`](../adr/ADR-02-event-driven-notifications-and-reconciliation.md): In-memory events vs. RabbitMQ Broker for Notifications & Reconciliation.
+   * [`/docs/adr/ADR-03-data-ownership-and-append-only-ledger.md`](../adr/ADR-03-data-ownership-and-append-only-ledger.md): Strict Module Data Ownership & Append-Only Ledger (`ledger_entries`).
+   * [`/docs/design/quality-analysis.md`](quality-analysis.md): One-page analysis of Performance, Availability, and Modifiability.

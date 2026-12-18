@@ -20,6 +20,8 @@ public class Payment {
     private String outcomeReason;
     private final List<PaymentTransition> transitions = new ArrayList<>();
     private Instant createdAt;
+    private int retryCount;
+    private Instant nextRetryAt;
 
     public Payment() {}
 
@@ -96,6 +98,15 @@ public class Payment {
         BigDecimal fee, BigDecimal totalAmount, PaymentState currentState, List<PaymentTransition> transitions,
         Instant createdAt, String outcomeReason, String accountReference, Map<String, String> accountFields
     ) {
+        return reconstitute(id, reference, idempotencyKey, amount, fee, totalAmount, currentState, transitions,
+            createdAt, outcomeReason, accountReference, accountFields, 0, null);
+    }
+
+    public static Payment reconstitute(UUID id, String reference, String idempotencyKey, BigDecimal amount,
+        BigDecimal fee, BigDecimal totalAmount, PaymentState currentState, List<PaymentTransition> transitions,
+        Instant createdAt, String outcomeReason, String accountReference, Map<String, String> accountFields,
+        int retryCount, Instant nextRetryAt
+    ) {
         Payment payment = new Payment();
         payment.id = id;
         payment.reference = reference;
@@ -109,6 +120,8 @@ public class Payment {
         payment.transitions.addAll(transitions);
         payment.createdAt = createdAt;
         payment.outcomeReason = outcomeReason;
+        payment.retryCount = Math.max(0, retryCount);
+        payment.nextRetryAt = nextRetryAt;
         return payment;
     }
 
@@ -124,23 +137,24 @@ public class Payment {
     public List<PaymentTransition> getTransitions() { return List.copyOf(transitions); }
     public Instant getCreatedAt() { return createdAt; }
     public String getOutcomeReason() { return outcomeReason; }
+    public int getRetryCount() { return retryCount; }
+    public Instant getNextRetryAt() { return nextRetryAt; }
 
     /** Move from Initiated to FundsHeld after a ledger hold succeeds. */
     public PaymentTransition holdFunds() {
-        return transition(PaymentState.Initiated, PaymentState.FundsHeld, "funds-held");
+        return stateHandler().holdFunds(this);
     }
 
     /** Mark the biller request as sent after the wallet hold succeeds. */
     public PaymentTransition sendToBiller() {
-        return transition(PaymentState.FundsHeld, PaymentState.SentToBiller, "sent-to-biller");
+        return stateHandler().sendToBiller(this);
     }
 
     /** Complete an in-flight payment; repeated success callbacks have no effect. */
     public PaymentTransition confirm() {
-        if (currentState == PaymentState.Completed) return null;
-        if (currentState != PaymentState.SentToBiller && currentState != PaymentState.Unknown)
-            throw invalidTransition(PaymentState.Completed);
-        return transition(currentState, PaymentState.Completed, "biller-confirmed");
+        PaymentTransition result = stateHandler().confirm(this);
+        if (result != null) nextRetryAt = null;
+        return result;
     }
 
     /** Move a confirmed biller failure to Failed and retain its reason. */
@@ -149,17 +163,29 @@ public class Payment {
     }
 
     public PaymentTransition fail(String reason) {
-        if (currentState == PaymentState.Failed) return null;
-        if (currentState != PaymentState.SentToBiller && currentState != PaymentState.Unknown)
-            throw invalidTransition(PaymentState.Failed);
-        outcomeReason = requireReason(reason);
-        return transition(currentState, PaymentState.Failed, "biller-refused");
+        PaymentTransition result = stateHandler().fail(this, reason);
+        if (result != null) nextRetryAt = null;
+        return result;
     }
 
     /** Mark a timed-out biller request Unknown without releasing held funds. */
     public PaymentTransition markUnknown() {
-        if (currentState == PaymentState.Unknown) return null;
-        return transition(PaymentState.SentToBiller, PaymentState.Unknown, "biller-timeout");
+        return stateHandler().markUnknown(this);
+    }
+
+    /** Schedule the first Unknown status re-query using the configured retry policy. */
+    public void scheduleInitialRetry(RetryPolicy policy, Instant now) {
+        if (currentState != PaymentState.Unknown) return;
+        this.retryCount = 0;
+        this.nextRetryAt = now.plus(policy.delayForAttempt(1));
+    }
+
+    /** Record one Unknown status re-query attempt and schedule the next backoff window if allowed. */
+    public void recordRetryAttempt(RetryPolicy policy, Instant now) {
+        if (currentState != PaymentState.Unknown) return;
+        this.retryCount++;
+        int nextAttempt = this.retryCount + 1;
+        this.nextRetryAt = nextAttempt <= policy.maxAttempts() ? now.plus(policy.delayForAttempt(nextAttempt)) : null;
     }
 
     /** Reject a request before it is sent to the biller. */
@@ -168,29 +194,28 @@ public class Payment {
     }
 
     public PaymentTransition reject(String reason) {
-        if (currentState == PaymentState.Rejected) return null;
-        if (currentState != PaymentState.Initiated) throw invalidTransition(PaymentState.Rejected);
-        outcomeReason = requireReason(reason);
-        return transition(currentState, PaymentState.Rejected, "payment-rejected");
+        return stateHandler().reject(this, reason);
     }
 
     /** Mark a failed payment Refunded after its held amount is released. */
     public PaymentTransition refund() {
-        if (currentState == PaymentState.Refunded) return null;
-        return transition(PaymentState.Failed, PaymentState.Refunded, "failed-payment-hold-released");
+        return stateHandler().refund(this);
     }
 
-    private PaymentTransition transition(PaymentState expected, PaymentState target, String event) {
-        if (currentState != expected) throw invalidTransition(target);
+    private PaymentStateHandler stateHandler() {
+        return PaymentStateHandlers.forState(currentState);
+    }
+
+    void assignOutcomeReason(String reason) {
+        outcomeReason = requireReason(reason);
+    }
+
+    PaymentTransition recordTransition(PaymentState target, String event) {
         PaymentState from = currentState;
         currentState = target;
         PaymentTransition result = new PaymentTransition(UUID.randomUUID(), from, target, event, Instant.now());
         transitions.add(result);
         return result;
-    }
-
-    private IllegalStateException invalidTransition(PaymentState target) {
-        return new IllegalStateException("Cannot transition payment from " + currentState + " to " + target);
     }
 
     private static String requireReason(String reason) {

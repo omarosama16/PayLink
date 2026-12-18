@@ -17,6 +17,22 @@ services:
       timeout: 5s
       retries: 5
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: paylink-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-paylink}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-paylink_rabbit_dev_password}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   backend:
     build:
       context: ./backend
@@ -24,18 +40,27 @@ services:
     container_name: paylink-backend
     restart: unless-stopped
     environment:
+      SPRING_PROFILES_ACTIVE: rabbitmq
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-paylink}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-paylink}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-paylink_dev_password}
-      PAYLINK_ADMIN_PASSWORD: ${PAYLINK_ADMIN_PASSWORD:-local-admin-change-this}
-      PAYLINK_ADMIN_USERNAME: ${PAYLINK_ADMIN_USERNAME:-admin}
-      PAYLINK_SUPPORT_PASSWORD: ${PAYLINK_SUPPORT_PASSWORD:-local-support-change-this}
-      PAYLINK_SUPPORT_USERNAME: ${PAYLINK_SUPPORT_USERNAME:-support}
       PAYLINK_TOPUPNET_CALLBACK_SECRET: ${PAYLINK_TOPUPNET_CALLBACK_SECRET:-local-dev-topup-secret}
+      PAYLINK_ELECTROCO_API_SECRET: ${PAYLINK_ELECTROCO_API_SECRET:-local-dev-electroco-secret}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-paylink}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-paylink_rabbit_dev_password}
     ports:
       - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
     depends_on:
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   frontend:
@@ -48,10 +73,12 @@ services:
     restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:8080
+      PAYLINK_SESSION_SECRET: ${PAYLINK_SESSION_SECRET:-local-paylink-session-secret-change-me}
     ports:
       - "3000:3000"
     depends_on:
-      - backend      
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:

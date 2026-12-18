@@ -25,7 +25,7 @@ public record NotificationRetryPolicy(int maxRetries, List<Duration> retryDelays
      */
     public boolean allowsRetry(int attemptsMade) {
         if (attemptsMade < 0) throw new IllegalArgumentException("Attempt count cannot be negative");
-        return attemptsMade < maxRetries;
+        return attemptsMade <= maxRetries;
     }
 
     /**

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "ca95ac8d-a48e-40f4-b994-7b829975ac44",
     "name": "PayLink Endpoints Test",
-    "description": "PayLink backend API smoke tests. Register a customer first, add a simulated wallet top-up, then run inquiry and payment requests. PostgreSQL must be running through Docker Compose. Auth uses collection-level HTTP Basic credentials; set admin/support variables for restricted operations. New customers register a password and authenticate with phone plus password.",
+    "description": "PayLink backend API smoke tests. Register a customer first, add a simulated wallet top-up, then run inquiry and payment requests. PostgreSQL must be running. Auth uses collection-level HTTP Basic credentials; set staff credentials for restricted operations. New customers register a password and authenticate with phone plus password.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -56,7 +56,7 @@
     },
     {
       "key": "authPassword",
-      "value": "local-admin-change-this"
+      "value": "PayLinkAdmin2026!"
     }
   ],
   "item": [

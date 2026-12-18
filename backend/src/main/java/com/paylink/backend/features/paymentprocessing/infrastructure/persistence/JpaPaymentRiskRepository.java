@@ -30,6 +30,17 @@ public class JpaPaymentRiskRepository implements PaymentRiskRepository {
     public List<UnknownPayment> findOldestUnknownPayments(int limit) {
         if (limit < 1) return List.of();
         return payments.findTop100ByCurrentStateOrderByCreatedAtAsc(PaymentState.Unknown).stream()
-            .limit(limit).map(payment -> new UnknownPayment(payment.getReference(), payment.getServiceId())).toList();
+            .limit(limit).map(this::toUnknown).toList();
+    }
+
+    @Override
+    public List<UnknownPayment> findDueUnknownPayments(int maxAttempts, Instant now, int limit) {
+        if (limit < 1) return List.of();
+        return payments.findDueUnknownPayments(maxAttempts, now).stream()
+            .limit(limit).map(this::toUnknown).toList();
+    }
+
+    private UnknownPayment toUnknown(PaymentEntity payment) {
+        return new UnknownPayment(payment.getId(), payment.getReference(), payment.getServiceId(), payment.getRetryCount());
     }
 }

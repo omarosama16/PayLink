@@ -6,9 +6,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.Getter;
 
 @Entity
 @Table(name = "audit_logs")
+@Getter
 public class AuditLogEntity {
     @Id private UUID id;
     @Column(name = "actor_id", updatable = false) private UUID actorId;

@@ -11,6 +11,7 @@ frontend/out/
 .env
 .env.*
 !.env.example
+PAYLINK_LOCAL_CREDENTIALS.txt
 
 # IDE
 .idea/

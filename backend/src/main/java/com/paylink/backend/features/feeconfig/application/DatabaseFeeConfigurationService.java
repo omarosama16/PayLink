@@ -11,8 +11,10 @@ import com.paylink.backend.features.feeconfig.infrastructure.persistence.FeeConf
 import com.paylink.backend.features.feeconfig.infrastructure.persistence.FeeRuleEntity;
 import com.paylink.backend.features.feeconfig.infrastructure.persistence.FeeRuleJpaRepository;
 import com.paylink.backend.shared.exception.ResourceNotFoundException;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,6 +42,7 @@ public class DatabaseFeeConfigurationService implements FeeConfigurationService 
     public FeeAndLimitConfig updateConfiguration(FeeAndLimitConfig configuration, UUID adminId, String reason) {
         if (configuration == null || adminId == null || reason == null || reason.isBlank())
             throw new IllegalArgumentException("Configuration, admin ID, and reason are required");
+        validateConfiguration(configuration);
         var current = configurations.findFirstByOrderByUpdatedAtDesc().orElseGet(() -> new FeeConfigEntity(UUID.randomUUID()));
         current.update(configuration.dailyLimits().get(VerificationLevel.BASIC),
             configuration.dailyLimits().get(VerificationLevel.VERIFIED), configuration.minSinglePaymentAmount(),
@@ -59,7 +62,11 @@ public class DatabaseFeeConfigurationService implements FeeConfigurationService 
         Map<VerificationLevel, java.math.BigDecimal> limits = Map.of(
             VerificationLevel.BASIC, row.getBasicDailyLimit(), VerificationLevel.VERIFIED, row.getVerifiedDailyLimit());
         List<FeeRule> feeRules = rules.findAllByConfigIdAndEnabledTrue(row.getId()).stream()
-            .map(rule -> new FeeRule(rule.getStrategyType(), rule.getBillerCode(), rule.getServiceCategory(), rule.getParameters(), rule.isEnabled())).toList();
+            .map(rule -> new FeeRule(rule.getStrategyType(), rule.getBillerCode(), rule.getServiceCategory(), rule.getParameters(), rule.isEnabled()))
+            .sorted(Comparator
+                .comparing((FeeRule rule) -> rule.billerCode() == null || rule.billerCode().isBlank() ? 1 : 0)
+                .thenComparing(rule -> rule.serviceCategory() == null ? 1 : 0))
+            .toList();
         return new FeeAndLimitConfig(limits, row.getMinSinglePaymentAmount(), row.getMaxSinglePaymentAmount(),
             row.getCommissionRate(), row.getVelocityPaymentThreshold(), Duration.ofSeconds(row.getVelocityWindowSeconds()),
             Duration.ofMinutes(row.getVelocityBlockMinutes()), row.getPromotionBillerCode(), row.getActivePromotionStart(),
@@ -69,5 +76,40 @@ public class DatabaseFeeConfigurationService implements FeeConfigurationService 
     private FeeRuleEntity toEntity(UUID configId, FeeRule rule) {
         return new FeeRuleEntity(UUID.randomUUID(), configId, rule.strategyType(), rule.billerCode(),
             rule.serviceCategory(), rule.parameters(), rule.enabled());
+    }
+
+    private void validateConfiguration(FeeAndLimitConfig config) {
+        BigDecimal basicLimit = config.dailyLimits().get(VerificationLevel.BASIC);
+        BigDecimal verifiedLimit = config.dailyLimits().get(VerificationLevel.VERIFIED);
+        if (basicLimit == null || verifiedLimit == null || basicLimit.compareTo(verifiedLimit) > 0)
+            throw new IllegalArgumentException("Basic daily limit cannot exceed verified daily limit");
+        if (config.minSinglePaymentAmount().compareTo(config.maxSinglePaymentAmount()) > 0)
+            throw new IllegalArgumentException("Minimum single payment amount cannot exceed maximum");
+        if (config.activePromotionStart() != null && config.activePromotionEnd() != null
+            && config.activePromotionStart().isAfter(config.activePromotionEnd()))
+            throw new IllegalArgumentException("Promotion start timestamp must be on or before end timestamp");
+        for (FeeRule rule : config.feeRules()) {
+            validateRuleParameters(rule);
+        }
+    }
+
+    private void validateRuleParameters(FeeRule rule) {
+        Map<String, BigDecimal> params = rule.parameters();
+        switch (rule.strategyType()) {
+            case FIXED -> requireNonNegativeParam(params, "amount");
+            case PERCENTAGE -> requireNonNegativeParam(params, "rate");
+            case TIERED -> {
+                requireNonNegativeParam(params, "threshold");
+                requireNonNegativeParam(params, "lowFee");
+                requireNonNegativeParam(params, "highFee");
+            }
+            case PROMOTION -> {}
+        }
+    }
+
+    private void requireNonNegativeParam(Map<String, BigDecimal> params, String key) {
+        BigDecimal value = params == null ? null : params.get(key);
+        if (value == null || value.signum() < 0)
+            throw new IllegalArgumentException("Fee rule parameter '" + key + "' must be non-negative");
     }
 }

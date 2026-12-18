@@ -1,0 +1,395 @@
+﻿================================================================================
+PAYLINK - COMPLETE MANUAL TESTING DATA & STEP-BY-STEP PLAYBOOK
+================================================================================
+
+URLS:
+- Dashboard (Frontend):   http://localhost:3000
+- Backend Swagger UI:     http://localhost:8080/swagger-ui.html
+- Backend Health Check:   http://localhost:8080/actuator/health
+- RabbitMQ Management:    http://localhost:15672  (user: paylink / pass: paylink_rabbit_dev_password)
+
+SIDEBAR PAGES (EXACT NAMES IN LEFT SIDE NAV):
+1. Overview
+2. Customers
+3. Agents
+4. Services
+5. Bill inquiry
+6. Wallet
+7. Payments
+8. Refunds
+9. Operations
+10. API Explorer
+
+--------------------------------------------------------------------------------
+SECTION 1: SEED DATA & ACCOUNTS
+--------------------------------------------------------------------------------
+
+A) Staff Accounts (seeded into PostgreSQL by Flyway migration V14):
+- Admin:    username = admin    | password = PayLinkAdmin2026!
+- Support:  username = support  | password = PayLinkSupport2026!
+  Restart the directly-run backend once to apply V14 if this database has not
+  run that migration yet. Passwords are stored as BCrypt hashes.
+
+B) Database Seed Users (password for all 4 accounts = password123):
+1. Sara Basic (Primary Test Customer - BASIC, 1,000.00 EGP):
+   - Customer ID:  11111111-1111-1111-1111-111111111111
+   - Phone:        +201000000001
+   - Password:     password123
+   - Wallet ID:    aaaa1111-1111-1111-1111-111111111111
+
+2. Ahmed Verified (High-limit Customer - VERIFIED, 50,000.00 EGP):
+   - Customer ID:  22222222-2222-2222-2222-222222222222
+   - Phone:        +201000000002
+   - Password:     password123
+   - Wallet ID:    aaaa2222-2222-2222-2222-222222222222
+
+3. Mona LowBal (Concurrency & Insufficient Funds Customer - BASIC, 52.50 EGP):
+   - Customer ID:  33333333-3333-3333-3333-333333333333
+   - Phone:        +201000000003
+   - Password:     password123
+   - Wallet ID:    aaaa3333-3333-3333-3333-333333333333
+
+4. Kiosk Agent (Agent Account - Terminal TERM-001, 0.00 EGP):
+   - Agent ID:     44444444-4444-4444-4444-444444444444
+   - Phone:        +201000000004
+   - Password:     password123
+   - Terminal ID:  TERM-001
+   - Wallet ID:    aaaa4444-4444-4444-4444-444444444444
+
+5. Platform Revenue Account (System Wallet for FEE_INCOME - do NOT log in with this):
+   - Customer ID:  00000000-0000-0000-0000-000000000099
+   - Wallet ID:    00000000-0000-0000-0000-000000000199
+
+C) Seeded Billers & Service UUIDs:
+- ELECTROCO (Electricity bill - REST_JSON v2, Fee = fixed 2.50 EGP):
+  Service ID:      00000000-0000-0000-0000-000000000201
+  Required Field:  meterNumber
+
+- AQUACO (Water bill - SOAP_XML, Fee = fixed 2.50 EGP, rejects > 150.00 EGP default bill):
+  Service ID:      00000000-0000-0000-0000-000000000202
+  Required Field:  accountNumber
+
+- TOPUPNET (Mobile top-up - ASYNC_REST, Fee = 1.5% min 1.00 EGP):
+  Service ID:      00000000-0000-0000-0000-000000000203
+  Required Field:  phoneNumber
+  Callback Secret: X-Biller-Secret: local-dev-topup-secret
+
+- NETCO (Internet bill - DAILY_BATCH_CSV, Fee = 2.00 <= 200 / 4.00 > 200, no live inquiry):
+  Service ID:      00000000-0000-0000-0000-000000000204
+  Required Field:  accountNumber
+
+D) Seed SQL (run once in PostgreSQL if not already inserted):
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+BEGIN;
+INSERT INTO customers (id, name, phone, verification_level, blocked, blocked_until, password_hash, created_at) VALUES
+  ('11111111-1111-1111-1111-111111111111', 'Sara Basic',     '+201000000001', 'BASIC',    FALSE, NULL, crypt('password123', gen_salt('bf', 10)), CURRENT_TIMESTAMP),
+  ('22222222-2222-2222-2222-222222222222', 'Ahmed Verified', '+201000000002', 'VERIFIED', FALSE, NULL, crypt('password123', gen_salt('bf', 10)), CURRENT_TIMESTAMP),
+  ('33333333-3333-3333-3333-333333333333', 'Mona LowBal',    '+201000000003', 'BASIC',    FALSE, NULL, crypt('password123', gen_salt('bf', 10)), CURRENT_TIMESTAMP),
+  ('44444444-4444-4444-4444-444444444444', 'Kiosk Agent',    '+201000000004', 'VERIFIED', FALSE, NULL, crypt('password123', gen_salt('bf', 10)), CURRENT_TIMESTAMP)
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO agents (customer_id, terminal_id, active, created_at) VALUES
+  ('44444444-4444-4444-4444-444444444444', 'TERM-001', TRUE, CURRENT_TIMESTAMP)
+ON CONFLICT (customer_id) DO NOTHING;
+INSERT INTO wallets (id, customer_id, currency, created_at) VALUES
+  ('aaaa1111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111', 'EGP', CURRENT_TIMESTAMP),
+  ('aaaa2222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222', 'EGP', CURRENT_TIMESTAMP),
+  ('aaaa3333-3333-3333-3333-333333333333', '33333333-3333-3333-3333-333333333333', 'EGP', CURRENT_TIMESTAMP),
+  ('aaaa4444-4444-4444-4444-444444444444', '44444444-4444-4444-4444-444444444444', 'EGP', CURRENT_TIMESTAMP)
+ON CONFLICT (customer_id) DO NOTHING;
+INSERT INTO ledger_entries (id, wallet_id, payment_id, type, amount, reference, created_at) VALUES
+  ('bbbb1111-1111-1111-1111-111111111111', 'aaaa1111-1111-1111-1111-111111111111', NULL, 'TOP_UP',  1000.00, 'SEED-TOPUP-SARA',  CURRENT_TIMESTAMP),
+  ('bbbb2222-2222-2222-2222-222222222222', 'aaaa2222-2222-2222-2222-222222222222', NULL, 'TOP_UP', 50000.00, 'SEED-TOPUP-AHMED', CURRENT_TIMESTAMP),
+  ('bbbb3333-3333-3333-3333-333333333333', 'aaaa3333-3333-3333-3333-333333333333', NULL, 'TOP_UP',    52.50, 'SEED-TOPUP-MONA',  CURRENT_TIMESTAMP)
+ON CONFLICT (id) DO NOTHING;
+COMMIT;
+
+--------------------------------------------------------------------------------
+SECTION 2: STEP-BY-STEP TEST CASES BY SIDEBAR PAGE
+--------------------------------------------------------------------------------
+
+================================================================================
+TC-01: Health Check, Sign-in, Wallet Load & Top-Up (FR-3, FR-4, FR-5)
+================================================================================
+Login (Topbar): +201000000001 / password123 (Sara Basic)
+Page: [Overview] & [Wallet]
+Steps:
+1. Check top/sidebar indicator says "API connected".
+2. Go to [Wallet].
+3. In "Wallet details", enter Customer ID:
+   11111111-1111-1111-1111-111111111111
+   Click "Load wallet".
+4. Go to [Overview] -> verify Available balance = EGP 1,000.00, Held = EGP 0.00.
+5. Go back to [Wallet]. In "Test top-up", enter:
+   Top-up amount: 500
+   Click "Confirm top-up".
+Expected Result:
+- Available balance becomes EGP 1,500.00.
+- Ledger table shows two TOP_UP rows (1,000.00 + 500.00).
+
+================================================================================
+TC-02: Bill Inquiry & Successful ElectroCo Payment + Agent Commission (FR-8, FR-9, FR-17)
+================================================================================
+Login (Topbar): +201000000001 / password123 (Sara Basic)
+   (Or sign in as admin / PayLinkAdmin2026! if testing as staff)
+Page: [Bill inquiry] -> [Payments] -> [Wallet]
+Steps:
+1. Go to [Bill inquiry].
+2. Fill "Find a bill":
+   - Biller:            ElectroCo Electricity (ELECTROCO)
+   - Service:           Electricity bill
+   - Account reference: MTR-5501
+   - meterNumber:       MTR-5501
+   Click "Retrieve bill".
+3. Verify Quote panel shows:
+   - Bill amount:  EGP 350.00
+   - Service fee:  EGP 2.50
+   - Total due:    EGP 352.50
+4. Under Quote, fill:
+   - Paying customer ID: 11111111-1111-1111-1111-111111111111
+   - Agent terminal:     TERM-001
+   Click "Continue to payment".
+5. Copy the generated Payment reference (PL-...) and save it as <PAY_REF_COMPLETED>.
+6. Go to [Payments] -> "Track a payment" -> paste <PAY_REF_COMPLETED> -> "Find payment".
+Expected Result:
+- State is "Completed".
+- History shows: Initiated -> FundsHeld -> SentToBiller -> Completed.
+- Go to [Wallet] for Sara (1111...) -> Available balance = EGP 1,147.50 (HOLD + DEBIT entries).
+- Sign in as admin -> go to [Wallet] -> load Agent (44444444-4444-4444-4444-444444444444):
+  Available balance = EGP 1.00 (40% of 2.50 fee, type COMMISSION).
+- Load Platform Revenue (00000000-0000-0000-0000-000000000099):
+  Available balance = EGP 2.50 (type FEE_INCOME).
+
+================================================================================
+TC-03: Biller Refusal & Automatic Hold Release (Hard Case #3, FR-12)
+================================================================================
+Login (Topbar): +201000000001 / password123 (Sara Basic)
+Page: [Payments] -> [Wallet]
+Steps:
+1. Go to [Payments].
+2. Fill "Create a payment":
+   - Customer ID:           11111111-1111-1111-1111-111111111111
+   - Biller (helper):       AquaCo Water (AQUACO)
+   - Service:               Water bill
+   - Amount (EGP):          100
+   - Account reference:     WTR-200
+   - accountNumber:         WTR-200
+   - Agent terminal:        (leave blank)
+   - Mock biller behaviour: FAIL (refusal + refund)
+   Click "Start payment".
+3. Click "Track payment PL-..." -> save reference as <PAY_REF_FAILED>.
+4. Test AquaCo Overpayment rule (Optional):
+   Create another AquaCo payment with Amount = 200 and Mock biller behaviour = SUCCESS.
+   Because default AquaCo bill is 150.00, AquaCo rejects it with [AQUA-ERR-OVERPAY].
+Expected Result:
+- State is "Refunded".
+- History shows: Initiated -> FundsHeld -> SentToBiller -> Failed -> Refunded.
+- Go to [Wallet] for Sara -> Available balance stays EGP 1,147.50 (HOLD + RELEASE_HOLD).
+
+================================================================================
+TC-04: Async Unknown Payment & Duplicate Callback Idempotency (Hard Case #6, FR-14)
+================================================================================
+Login (Topbar): +201000000001 / password123 (Sara Basic)
+Page: [Payments] -> [Wallet] -> [API Explorer]
+Steps:
+1. Go to [Payments] and fill "Create a payment":
+   - Customer ID:           11111111-1111-1111-1111-111111111111
+   - Biller (helper):       TopUpNet Mobile (TOPUPNET)
+   - Service:               Mobile top-up
+   - Amount (EGP):          100
+   - Account reference:     01000000001
+   - phoneNumber:           01000000001
+   - Mock biller behaviour: UNKNOWN (pending review)
+   Click "Start payment".
+2. Copy the reference <PAY_REF_UNKNOWN>. Verify status = "Unknown".
+3. Go to [Wallet] for Sara -> Available = EGP 1,046.00, Held = EGP 101.50 (100 + 1.50 fee).
+4. Go to [API Explorer].
+5. Select "Integrations -> TopUpNet callback (POST /api/biller-callbacks/topupnet)".
+6. Verify Headers contains:
+   {
+     "X-Biller-Secret": "local-dev-topup-secret"
+   }
+7. Edit Request body JSON:
+   {
+     "paymentReference": "<PAY_REF_UNKNOWN>",
+     "state": "Completed",
+     "occurredAt": "2026-12-18T12:00:00Z",
+     "message": "Paid"
+   }
+8. Click "Send POST request" TWICE in a row.
+Expected Result:
+- Both calls return HTTP 200 with state = "Completed".
+- Go to [Wallet] for Sara -> Held = EGP 0.00, Available = EGP 1,046.00 (charged only once!).
+- Second callback is ignored and recorded in audit_logs (DUPLICATE_BILLER_CALLBACK_IGNORED).
+
+================================================================================
+TC-05: Duplicate Payment Idempotency & 10-Second Timeout (Hard Case #1 & #2)
+================================================================================
+Login (Topbar): +201000000001 / password123 (Sara Basic)
+Page: [API Explorer] -> [Payments] -> [Wallet]
+Steps:
+1. Go to [API Explorer].
+2. Select "Payments -> Create payment (POST /api/payments)".
+3. Replace Request body with:
+   {
+     "customerId": "11111111-1111-1111-1111-111111111111",
+     "serviceId": "00000000-0000-0000-0000-000000000201",
+     "amount": 50,
+     "idempotencyKey": "sara-timeout-idemp-001",
+     "accountReference": "MTR-SLOW",
+     "fields": {
+       "meterNumber": "MTR-SLOW",
+       "mockDelayMs": "11000"
+     },
+     "agentTerminalId": null
+   }
+4. Click "Send POST request". Wait ~10 seconds.
+   -> Response returns state = "Unknown" (10s biller timeout triggered!).
+   -> Sara's Held balance increases by EGP 52.50 (50 + 2.50 fee).
+5. WITHOUT changing "idempotencyKey", click "Send POST request" a SECOND time.
+Expected Result:
+- Second call returns immediately with the EXACT SAME payment "id" and "reference".
+- Funds are NOT held a second time (Available = EGP 993.50, Held = EGP 52.50).
+
+================================================================================
+TC-06: NetCo Batch CSV Export & Reconciliation Mismatch (Hard Case #7, FR-26)
+================================================================================
+Part A - Create NetCo Pending Payment (as Sara):
+Login (Topbar): +201000000001 / password123 (Sara Basic)
+Page: [Payments]
+1. Create payment:
+   - Customer ID:       11111111-1111-1111-1111-111111111111
+   - Biller (helper):   NetCo Internet (NETCO)
+   - Service:           Internet bill
+   - Amount (EGP):      100
+   - Account reference: NET-99
+   - accountNumber:     NET-99
+   Click "Start payment".
+2. Copy the returned reference as <PAY_REF_NETCO> (state = "Unknown", fee = 2.00, Held = +102.00).
+   (Note: trying NetCo in [Bill inquiry] returns an error because NetCo forbids live inquiry.)
+
+Part B - Export Batch & Reconcile (as Admin):
+Login (Topbar): admin / PayLinkAdmin2026!
+Page: [Operations] -> [Payments]
+1. Go to [Operations].
+2. Keep Operations date = today (Cairo date).
+3. Click "Download NetCo CSV" -> open the downloaded CSV and confirm <PAY_REF_NETCO> is listed.
+4. Test Hard Case #7 (Conflict with Failed payment):
+   In "Settlement reconciliation":
+   - Biller code: AQUACO
+   - Row 1:
+     Biller reference:  AQUA-CONFLICT-1
+     Payment reference: <PAY_REF_FAILED>   (from TC-03)
+     Amount:            100
+     Settlement status: PAID
+   Click "Run reconciliation".
+   -> Result shows: 0 matched, 1 discrepancies ("Settlement status PAID conflicts with PayLink state Refunded").
+5. Resolve NetCo Unknown payment:
+   In "Settlement reconciliation":
+   - Biller code: NETCO
+   - Row 1:
+     Biller reference:  NETCO-SETTLE-1
+     Payment reference: <PAY_REF_NETCO>
+     Amount:            100
+     Settlement status: PAID
+   Click "Run reconciliation".
+   -> Result shows: 1 matched, 0 discrepancies.
+   -> Go to [Payments] and track <PAY_REF_NETCO> -> state is now "Completed"!
+
+================================================================================
+TC-07: Customer Refund Request & Support Approval (FR-27)
+================================================================================
+Part A - Submit Refund Request (as Sara):
+Login (Topbar): +201000000001 / password123 (Sara Basic)
+Page: [Payments] -> [Refunds]
+1. Go to [Payments], search <PAY_REF_COMPLETED> (from TC-02), and copy its Payment UUID
+   (you can also read "id" from [API Explorer] -> GET /api/payments/<PAY_REF_COMPLETED>).
+2. Go to [Refunds]:
+   - Payment ID:  <PAYMENT_UUID_FROM_TC02>
+   - Customer ID: 11111111-1111-1111-1111-111111111111
+   - Reason:      Duplicate bill charge
+   Click "Submit request".
+3. Copy the created Refund UUID (<REFUND_ID>). Status = "REQUESTED".
+
+Part B - Approve Refund (as Support):
+Login (Topbar): support / PayLinkSupport2026!
+Page: [Refunds] -> [API Explorer] -> [Wallet]
+1. Go to [Refunds].
+2. In "Review a refund", enter <REFUND_ID> -> click "Find refund" (or call GET /api/refunds?status=REQUESTED in [API Explorer]).
+3. Click "Approve refund".
+Expected Result:
+- Refund status changes to "COMPLETED".
+- Sara's wallet receives REFUND of +352.50 EGP.
+- Agent's wallet (4444...) has -1.00 EGP commission reversed (back to 0.00).
+- Platform revenue wallet (0000...0099) has -2.50 EGP fee reversed (back to 0.00).
+
+================================================================================
+TC-08: Customer Verification, Limits, Block/Unblock, Velocity & Promotions (FR-2, FR-16, FR-18, FR-19, FR-21, FR-24)
+================================================================================
+A) Promotion Rule (Admin):
+Login (Topbar): admin / PayLinkAdmin2026!
+Page: [Operations] -> [Bill inquiry]
+1. Go to [Operations] -> click "Load current settings".
+2. Set:
+   - Promotional biller: ELECTROCO
+   - Promotion starts:   yesterday's date/time
+   - Promotion ends:     tomorrow's date/time
+   - Reason for update:  Winter electricity promo
+   Click "Save configuration".
+3. Go to [Bill inquiry] -> inquire ElectroCo (MTR-5501) -> verify Service fee = EGP 0.00!
+4. Go back to [Operations] -> clear Promotional biller -> save with reason "End promo".
+
+B) Daily Limit & Verification Upgrade:
+Login (Topbar): +201000000001 / password123 (Sara Basic)
+Page: [Payments] -> [Customers]
+1. Sara is BASIC (daily limit 5,000, single max 10,000).
+   Try paying 6,000 EGP in [Payments] (after topping up or with Ahmed vs Sara):
+   - Sara trying 6,000 EGP -> Rejected ("Payment exceeds daily limit" / "Insufficient wallet balance").
+2. Sign in as admin -> go to [Customers] -> search Customer ID:
+   11111111-1111-1111-1111-111111111111
+3. Enter Action reason: "ID verified" -> click "Verify". Verification becomes VERIFIED (30,000/day limit).
+4. Enter Action reason: "Suspicious activity" -> click "Block account".
+   Try paying as Sara -> payment is "Rejected" ("Customer account is blocked").
+5. As admin/support in [Customers], enter Action reason: "Verified owner" -> click "Unblock".
+
+C) Velocity Check (> 5 payments in 60 seconds -> 10-minute block):
+Login (Topbar): +201000000002 / password123 (Ahmed Verified - 50,000 EGP)
+Page: [Payments]
+1. Submit 5 quick ElectroCo payments of 10 EGP each for Customer ID:
+   22222222-2222-2222-2222-222222222222
+2. Submit a 6th payment within 60 seconds.
+Expected Result:
+- 6th payment is "Rejected" (velocity rule triggered) and Ahmed is blocked for 10 minutes.
+- Check [Customers] for Ahmed (2222...) -> status shows "Blocked" with "Blocked until" timestamp.
+
+================================================================================
+TC-09: Catalog Management, Agent Onboarding, Daily Report & Audit Logs (FR-6, FR-17, FR-25, FR-28)
+================================================================================
+Login (Topbar): admin / PayLinkAdmin2026!
+Pages: [Services], [Agents], [Operations], [API Explorer]
+1. [Services]: View billers & services; test adding a test service or editing/disabling it with a reason.
+2. [Agents]: Onboard a new agent (phone: +201000000099, terminal: TERM-099, password: password123) and look up TERM-001.
+3. [Operations]: Click "Load report" -> verify Payments processed, Fees earned, Commissions paid, and Failures by biller.
+4. [API Explorer]:
+   - Call "Administration -> List recent audit logs (GET /api/audit-logs)" -> verify every money movement & admin action is logged.
+   - Call "Customers -> Find customer by phone (GET /api/customers/by-phone?phone=+201000000001)".
+
+================================================================================
+TC-10: Concurrent Double-Spend Check (Hard Case #4) & Database Verification
+================================================================================
+- Use Mona LowBal (ID: 33333333-3333-3333-3333-333333333333, balance: 52.50 EGP).
+- Automated test in PaymentHardCaseIntegrationTests fires 2 simultaneous 50.00 EGP (+2.50 fee)
+  ElectroCo payments -> exactly 1 Completed, 1 Rejected, balance = 0.00 (never negative).
+
+Database verification queries (run in PostgreSQL):
+  SELECT reference, current_state, retry_count, next_retry_at, outcome_reason
+  FROM payments ORDER BY created_at DESC LIMIT 15;
+
+  SELECT channel, status, retry_count, failure_reason, template
+  FROM notifications ORDER BY created_at DESC LIMIT 15;
+
+  SELECT actor_role, action, target_entity, reason, created_at
+  FROM audit_logs ORDER BY created_at DESC LIMIT 20;
+
+  SELECT payment_reference, payment_state, occurred_at
+  FROM reconciliation_payment_outcomes ORDER BY occurred_at DESC LIMIT 15;
+================================================================================

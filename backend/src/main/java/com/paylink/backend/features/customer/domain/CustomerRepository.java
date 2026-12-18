@@ -11,6 +11,7 @@ public interface CustomerRepository {
     Optional<Customer> findById(UUID customerId);
 
     Optional<Agent> findAgentByTerminalId(String terminalId);
+    Optional<Agent> findAgentByCustomerId(UUID customerId);
 
     /** TODO: Persist the customer and return its stored representation. */
     Customer save(Customer customer);
