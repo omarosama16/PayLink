@@ -5,6 +5,6 @@ import java.util.Map;
 import java.util.UUID;
 
 public interface BillInquiryService {
-    /** TODO: Validate service/account fields, query its biller adapter, calculate fee and total, and return a quote. */
+    /** Validate the request, query the biller, and return a quote including fee and total. */
     BillInquiryQuote inquire(UUID serviceId, String accountReference, Map<String, String> fields);
 }

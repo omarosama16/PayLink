@@ -6,13 +6,13 @@ import java.util.UUID;
 
 /** Persistence port owned by the Notifications feature. */
 public interface NotificationRepository {
-    /** TODO: Load a notification by its identifier. */
+    /** Load a notification by its identifier. */
     Optional<Notification> findById(UUID notificationId);
 
-    /** TODO: Persist a notification and return its saved representation. */
+    /** Persist a notification and return its saved representation. */
     Notification save(Notification notification);
 
-    /** TODO: Find pending notifications eligible for retry processing. */
+    /** Find pending notifications eligible for retry processing. */
     List<Notification> findPendingForRetry();
 
     boolean existsForPayment(UUID paymentId, NotificationChannel channel, String template);

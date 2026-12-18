@@ -20,7 +20,7 @@ public class DailyLimitCheck extends FraudCheckHandler {
         this.spentToday = spentToday == null ? BigDecimal.ZERO : spentToday;
     }
 
-    /** TODO: Sum today's eligible bill amounts in Africa/Cairo and enforce the customer's level limit. */
+    /** Enforce the customer's daily limit using the eligible amount already spent in the business day. */
     @Override
     protected FraudCheckResult evaluate(Payment payment, Customer customer, Wallet wallet) {
         BigDecimal limit = config.dailyLimits().get(customer.getVerificationLevel());

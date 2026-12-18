@@ -36,7 +36,7 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Run backend tests and JaCoCo domain coverage check
+      - name: Run backend tests and JaCoCo coverage check
         working-directory: backend
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/paylink
@@ -45,11 +45,37 @@ jobs:
         run: |
           ./mvnw -B clean verify
 
-      - name: Upload domain coverage report
+      - name: Add JaCoCo coverage to job summary
+        if: always()
+        run: |
+          report="backend/target/site/jacoco/jacoco.csv"
+          if [ ! -f "$report" ]; then
+            echo "JaCoCo report was not generated." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          read -r missed covered < <(awk -F, 'NR > 1 && $3 != "" { missed += $8; covered += $9 } END { printf "%d %d\n", missed, covered }' "$report")
+          total=$((missed + covered))
+          if [ "$total" -eq 0 ]; then
+            echo "JaCoCo report contains no covered lines." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          percentage=$(awk -v covered="$covered" -v total="$total" 'BEGIN { printf "%.2f", covered * 100 / total }')
+          {
+            echo "## JaCoCo coverage"
+            echo ""
+            echo "| Report scope | Line coverage | Lines covered |"
+            echo "| --- | ---: | ---: |"
+            echo "| Feature domain + biller adapters | ${percentage}% | ${covered}/${total} |"
+            echo ""
+            echo "The 70% coverage gate applies to feature domain classes."
+            echo "Download the \`backend-coverage\` artifact and open \`index.html\` for class-level details."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload JaCoCo coverage report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: backend-domain-coverage
+          name: backend-coverage
           path: backend/target/site/jacoco/
           if-no-files-found: ignore
 

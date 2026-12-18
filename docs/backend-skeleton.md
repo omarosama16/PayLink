@@ -77,9 +77,8 @@ Apply the same pattern for persistent aggregates when implementing each feature.
 
 ## Feature implementation map
 
-These are implementation contracts, not completed business behavior. Each method
-marked TODO has a short requirement above it in source. Implement and test a feature
-as a unit; do not add placeholder controllers or repositories just to populate layers.
+This map summarizes the responsibilities implemented by each feature. Keep
+cross-feature calls on the application contracts and avoid adding placeholder layers.
 
 | Feature | Main implementation work |
 |---|---|
@@ -97,9 +96,8 @@ as a unit; do not add placeholder controllers or repositories just to populate l
 | `refund` | Phase 2 support-reviewed refund request and full ledger/commission reversal on approval |
 | `audit` | Record who/when/why for every money movement and admin action |
 
-DTOs currently exist for the Payment API under
-`paymentprocessing/api/dto`. Other features should add DTOs in their own
-`<feature>/api/dto` package when their API boundary is introduced.
+Feature APIs keep request and response DTOs in their own
+`<feature>/api/dto` package.
 
 ## Global API error handling
 
@@ -109,28 +107,14 @@ unexpected server errors to a generic `500` response. Unexpected errors are logg
 with request path and stack trace; internal exception details are not returned to the
 client.
 
-## Notifications implementation TODO map
+## Notifications
 
-The Notifications feature is event-driven and does not need a public REST controller
-for the current requirements.
-
-| File / type | What remains to implement |
-|---|---|
-| `domain/Notification` | Create PENDING deliveries, increment failed attempts, and transition to SENT or UNDELIVERED |
-| `domain/NotificationRetryPolicy` | Validate configured retry limit/delays and decide whether/when to retry; configure the required three retries |
-| `domain/PaymentEventListener` | Observe completed/failed payment outcomes without coupling payment processing to provider calls |
-| `application/NotificationEventListener` | Publish/forward events asynchronously after the payment transaction commits |
-| `application/NotificationService` | Resolve recipient, create separate SMS/PUSH deliveries, send, persist outcomes, and schedule retries |
-| `application/NotificationRetryCommand` | Execute one idempotent retry for the notification identified by the command |
-| `domain/NotificationProvider` | Port for provider delivery; infrastructure adapters will implement it per channel |
-| `domain/NotificationRepository` | Persistence port used by the application service |
-| `infrastructure/persistence/*` | Map the existing `notifications` table and implement the repository port |
-
-Important pending contract: the current payment failure event has no explicit failure
-reason, although US-12/US-22 require a clear reason in the customer message. Add that
-reason to the event contract before implementing failure templates. Retry delays are
-not specified in the assignment; configure them rather than hard-coding invented
-values. SMS/PUSH delivery failure must never change a Completed or Refunded payment.
+Notification deliveries are created after a payment outcome commits. The application
+resolves the customer's available contact channels, creates separate SMS/PUSH records,
+and records provider results through the notification repository. Failed deliveries
+follow the configured retry policy and become `UNDELIVERED` when retries are exhausted.
+The RabbitMQ profile uses broker-backed event delivery; other profiles use the
+in-process after-commit listener. Notification failures do not change payment state.
 
 Wallet balances must always be derived from append-only ledger entries; never add a
 stored available or held balance. Wallet writes lock the wallet row and append the
@@ -140,16 +124,10 @@ the same transaction.
 
 ## Current implementation status
 
-The wallet read/top-up routes, ledger persistence, audit persistence, payment lookup
-and outcome handling, Unknown status re-query operation, refund review workflow,
-and daily totals query are implemented. Payment state transitions and wallet
-balances are derived from domain records.
-
-Payment creation through the REST controller still needs a composition adapter that
-resolves customer and catalog data, current fees, fraud policies, and the selected
-biller adapter. Those dependencies are owned by the customer/catalog, fee/fraud,
-and biller integration features; the `PaymentService.createAndProcessPayment`
-entry point accepts them after resolution. The retry policy and command need a
-runtime scheduler to enqueue the configured attempts. Admin report exposure also
-needs the project's authentication/authorization policy. These are integration
-gaps, not implemented behavior.
+The backend includes customer and wallet management, biller catalog and inquiry,
+payment orchestration, fee and fraud checks, provider adapters, notifications,
+reconciliation, refunds, and audit/reporting APIs. `PaymentApplicationService`
+composes customer, catalog, fee, fraud, wallet, and biller adapter contracts; it also
+schedules status re-queries for unresolved payments. Wallet balances are derived
+from the append-only ledger, and payment outcomes and ledger movements are persisted
+transactionally.

@@ -29,10 +29,21 @@ public class OwnershipAuthorization {
             .map(customer -> customer.getId().equals(customerId)).orElse(false);
     }
 
-    public boolean canTopUpCustomer(UUID customerId, Authentication authentication) {
-        if (canAccessCustomer(customerId, authentication)) return true;
-        if (!hasRole(authentication, "AGENT")) return false;
-        return customers.findByPhone(authentication.getName())
+    public boolean canTopUpCustomer(UUID customerId, String method, Authentication authentication) {
+        if (isStaff(authentication)) return true;
+        if ("CARD".equals(method) && hasRole(authentication, "CUSTOMER"))
+            return canAccessCustomer(customerId, authentication);
+        if ("CASH".equals(method) && customerId != null && isActiveAgent(authentication))
+            return customers.existsById(customerId);
+        return false;
+    }
+
+    public boolean canLookupCustomer(Authentication authentication) {
+        return isStaff(authentication) || isActiveAgent(authentication);
+    }
+
+    public boolean isActiveAgent(Authentication authentication) {
+        return hasRole(authentication, "AGENT") && customers.findByPhone(authentication.getName())
             .flatMap(customer -> agents.findById(customer.getId()))
             .filter(agent -> agent.isActive()).isPresent();
     }

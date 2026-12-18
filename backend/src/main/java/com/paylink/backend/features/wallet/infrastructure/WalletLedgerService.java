@@ -56,14 +56,31 @@ public class WalletLedgerService implements WalletService {
     @Override
     @Transactional
     public LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference, UUID actorId, String actorRole) {
+        return topUp(customerId, amount, reference, "CARD", actorId, actorRole);
+    }
+
+    @Override
+    @Transactional
+    public LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference, String method,
+                             UUID actorId, String actorRole) {
+        if (!"CARD".equals(method) && !"CASH".equals(method))
+            throw new IllegalArgumentException("Top-up method must be CARD or CASH");
+        if (amount == null || amount.signum() <= 0) throw new IllegalArgumentException("Top-up amount must be positive");
+        if (reference == null || reference.isBlank()) throw new IllegalArgumentException("Top-up reference is required");
+        if (REVENUE_CUSTOMER_ID.equals(customerId))
+            throw new IllegalArgumentException("Platform revenue wallet cannot receive customer top-ups");
         WalletEntity walletEntity = wallets.findByCustomerIdForUpdate(customerId)
             .orElseThrow(() -> new ResourceNotFoundException("Wallet not found for customer " + customerId));
         String trimmedRef = reference == null ? null : reference.trim();
         if (trimmedRef != null && ledger.existsByWalletIdAndReferenceAndType(walletEntity.getId(), trimmedRef, LedgerEntryType.TOP_UP)) {
-            return ledger.findAllByWalletIdOrderByCreatedAtAsc(walletEntity.getId()).stream()
+            return ledger.findAllByWalletIdOrderByCreatedAtDesc(walletEntity.getId()).stream()
                 .filter(entry -> entry.getType() == LedgerEntryType.TOP_UP && entry.getReference().equals(trimmedRef))
                 .findFirst()
-                .map(entry -> new LedgerEntry(entry.getId(), entry.getType(), entry.getAmount(), entry.getReference(), entry.getCreatedAt()))
+                .map(entry -> {
+                    if (entry.getAmount().compareTo(amount) != 0)
+                        throw new IllegalArgumentException("Top-up reference was already used for a different amount");
+                    return new LedgerEntry(entry.getId(), entry.getType(), entry.getAmount(), entry.getReference(), entry.getCreatedAt());
+                })
                 .orElseThrow();
         }
         Wallet wallet = toDomain(walletEntity);
@@ -71,7 +88,8 @@ public class WalletLedgerService implements WalletService {
         ledger.save(new LedgerEntryEntity(entry.id(), walletEntity.getId(), entry.type(), entry.amount(),
             entry.reference(), entry.createdAt()));
         auditMovement(actorId != null ? actorId : customerId,
-            actorRole != null && !actorRole.isBlank() ? actorRole : "CUSTOMER", entry);
+            actorRole != null && !actorRole.isBlank() ? actorRole : "CUSTOMER", entry,
+            "Wallet top-up recorded with " + method + " method");
         return entry;
     }
 
@@ -131,7 +149,7 @@ public class WalletLedgerService implements WalletService {
         WalletEntity revenueWallet = wallets.findByCustomerIdForUpdate(REVENUE_CUSTOMER_ID)
             .orElseThrow(() -> new ResourceNotFoundException("Platform revenue wallet is not configured"));
         if (ledger.existsByWalletIdAndReferenceAndType(revenueWallet.getId(), reference, LedgerEntryType.FEE_INCOME))
-            return ledger.findAllByWalletIdOrderByCreatedAtAsc(revenueWallet.getId()).stream()
+            return ledger.findAllByWalletIdOrderByCreatedAtDesc(revenueWallet.getId()).stream()
                 .filter(entry -> entry.getType() == LedgerEntryType.FEE_INCOME && entry.getReference().equals(reference))
                 .findFirst().map(entry -> new LedgerEntry(entry.getId(), entry.getType(), entry.getAmount(), entry.getReference(), entry.getCreatedAt()))
                 .orElseThrow();
@@ -222,12 +240,16 @@ public class WalletLedgerService implements WalletService {
     }
 
     private void auditMovement(UUID actorId, String role, LedgerEntry entry) {
+        auditMovement(actorId, role, entry, "Wallet movement " + entry.type() + " for " + entry.reference());
+    }
+
+    private void auditMovement(UUID actorId, String role, LedgerEntry entry, String reason) {
         audit.record(new AuditLog(UUID.randomUUID(), actorId, role, entry.type().name(), "LedgerEntry",
-            entry.id(), "Wallet movement " + entry.type() + " for " + entry.reference(), Instant.now()));
+            entry.id(), reason, Instant.now()));
     }
 
     private Wallet toDomain(WalletEntity entity) {
-        List<LedgerEntry> entries = ledger.findAllByWalletIdOrderByCreatedAtAsc(entity.getId()).stream()
+        List<LedgerEntry> entries = ledger.findAllByWalletIdOrderByCreatedAtDesc(entity.getId()).stream()
             .map(row -> new LedgerEntry(row.getId(), row.getType(), row.getAmount(), row.getReference(), row.getCreatedAt()))
             .toList();
         return new Wallet(entity.getId(), entries);

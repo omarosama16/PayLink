@@ -16,6 +16,10 @@ public interface WalletService {
     default LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference, UUID actorId, String actorRole) {
         return topUp(customerId, amount, reference);
     }
+    default LedgerEntry topUp(UUID customerId, BigDecimal amount, String reference, String method,
+                              UUID actorId, String actorRole) {
+        return topUp(customerId, amount, reference, actorId, actorRole);
+    }
     /** Place a concurrency-safe hold. */
     LedgerEntry hold(UUID customerId, BigDecimal amount, String reference);
     /** Place a hold under the wallet lock, returning false if another payment used the remaining balance. */

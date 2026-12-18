@@ -6,7 +6,7 @@ import com.paylink.backend.features.paymentprocessing.domain.Payment;
 import java.time.Instant;
 
 public class BlockedAccountCheck extends FraudCheckHandler {
-    /** TODO: Reject customers blocked by support or until their velocity block expires. */
+    /** Reject customers with an active support or velocity block. */
     @Override
     protected FraudCheckResult evaluate(Payment payment, Customer customer, Wallet wallet) {
         return customer.isBlockedAt(Instant.now())

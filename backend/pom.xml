@@ -138,6 +138,7 @@
 						<configuration>
 							<includes>
 								<include>com/paylink/backend/features/*/domain/*</include>
+								<include>com/paylink/backend/features/billerintegration/infrastructure/adapter/*</include>
 							</includes>
 						</configuration>
 					</execution>
