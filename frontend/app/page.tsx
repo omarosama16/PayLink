@@ -15,6 +15,7 @@ import { ApiExplorerPage } from "./components/ApiExplorerPage";
 import { AdminDashboardPage } from "./components/AdminDashboardPage";
 import { SupportDashboardPage } from "./components/SupportDashboardPage";
 import { AdminInvoicesPage } from "./components/AdminInvoicesPage";
+import { DemoTestsPage } from "./components/DemoTestsPage";
 import { apiRequest } from "./api/http";
 import type { Payment, Section, Wallet } from "./types";
 
@@ -31,13 +32,14 @@ const sections: { id: Section; label: string; icon: string }[] = [
   { id: "payments", label: "Payments", icon: "receipt" },
   { id: "refunds", label: "Refunds", icon: "arrow" },
   { id: "operations", label: "Operations", icon: "bolt" },
+  { id: "demo", label: "Demo tests", icon: "bolt" },
   { id: "api", label: "API Explorer", icon: "grid" },
 ];
 
 const titles: Record<Section, string> = {
   overview: "Overview", customers: "Customers", agents: "Agents", catalog: "Services",
   inquiry: "Bill inquiry", invoices: "Bill history", wallet: "Wallet", payments: "Payments", refunds: "Refunds",
-  operations: "Operations", api: "API Explorer",
+  operations: "Operations", demo: "Demo tests", api: "API Explorer",
 };
 
 export default function Home() {
@@ -192,6 +194,7 @@ export default function Home() {
   const visibleSections = sections.filter((item) => {
     if (!currentUser) return item.id === "overview" || item.id === "catalog";
     if (item.id === "agents" || item.id === "operations" || item.id === "api" || item.id === "invoices") return role === "ADMIN";
+    if (item.id === "demo") return role !== "AGENT";
     if (item.id === "customers") return isStaff;
     if (item.id === "refunds") return role !== "AGENT";
     return true;
@@ -231,6 +234,7 @@ export default function Home() {
         {section === "payments" && <PaymentsPage authorization={authorization} customerId={customerId} role={role} terminalId={currentUser?.terminalId ?? ""} onDataChanged={refreshAccountData} onStartBillPayment={() => setSection("inquiry")} />}
         {section === "refunds" && <RefundsPage authorization={authorization} customerId={customerId} role={role} onDataChanged={refreshAccountData} />}
         {section === "operations" && <OperationsPage authorization={authorization} />}
+        {section === "demo" && <DemoTestsPage customerId={customerId} role={role} />}
         {section === "api" && <ApiExplorerPage authorization={authorization} />}
         <footer className="main-footer"><span>© 2026 PayLink</span><span><i className={`online-dot api-${apiStatus}`} /> {apiStatus === "connected" ? "API connected" : apiStatus === "offline" ? "API unavailable" : "Connecting to API"}</span><span>Payments workspace</span></footer>
       </div>
