@@ -27,7 +27,7 @@ public interface PaymentJpaRepository extends JpaRepository<PaymentEntity, UUID>
         "left join refunds r on r.payment_id = p.id and r.status = 'COMPLETED' " +
         "where p.customer_id = :customerId " +
         "and p.created_at >= :start and p.created_at < :end " +
-        "and p.current_state not in ('Failed', 'Refunded', 'Rejected') " +
+        "and p.current_state not in ('Initiated', 'Failed', 'Refunded', 'Rejected') " +
         "and r.id is null",
         nativeQuery = true)
     BigDecimal sumEligibleDailyAmount(@Param("customerId") UUID customerId, @Param("start") Instant start,

@@ -20,7 +20,7 @@ export function WalletPage({ wallet, walletLoading = false, walletLoadError = ""
 }) {
   const canSelectCustomer = role === "ADMIN" || role === "SUPPORT";
   const isAgent = role === "AGENT";
-  const canTopUp = canSelectCustomer || role === "CUSTOMER" || isAgent;
+  const canTopUp = role === "CUSTOMER" || isAgent;
   const [customerPhone, setCustomerPhone] = useState("");
   const [topUpCustomerId, setTopUpCustomerId] = useState("");
   const [topUpCustomerName, setTopUpCustomerName] = useState("");
@@ -28,7 +28,7 @@ export function WalletPage({ wallet, walletLoading = false, walletLoadError = ""
   const [findingTopUpCustomer, setFindingTopUpCustomer] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [topUpAmount, setTopUpAmount] = useState("");
-  const [topUpMethod, setTopUpMethod] = useState(role === "CUSTOMER" ? "CARD" : "CASH");
+  const topUpMethod = role === "CUSTOMER" ? "CARD" : "CASH";
   const [simulateCardFailure, setSimulateCardFailure] = useState(false);
   const [topUpLoading, setTopUpLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -114,7 +114,7 @@ export function WalletPage({ wallet, walletLoading = false, walletLoadError = ""
       </div>
       {canTopUp && <div className="panel topup-panel">
         <div className="panel-heading">
-          <div><h2>{role === "CUSTOMER" ? "Add funds" : isAgent ? "Cash top-up" : "Test wallet credit"}</h2><p>{role === "CUSTOMER" ? "Top up your wallet" : isAgent ? "Add cash to a customer's wallet" : "Record a development ledger entry"}</p></div>
+          <div><h2>{role === "CUSTOMER" ? "Add funds" : "Cash top-up"}</h2><p>{role === "CUSTOMER" ? "Top up your wallet" : "Add cash to a customer's wallet"}</p></div>
           <span className="panel-symbol symbol-green"><Icon name="plus" /></span>
         </div>
         <form onSubmit={submitTopUp} className="form-stack">
@@ -128,21 +128,15 @@ export function WalletPage({ wallet, walletLoading = false, walletLoadError = ""
           </>}
           <label htmlFor="topup-amount">Credit amount <span className="label-unit">Egyptian pounds</span></label>
           <div className="amount-input"><input id="topup-amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={topUpAmount} onChange={(event) => setTopUpAmount(event.target.value)} placeholder="0.00" dir="ltr" /><span>EGP</span></div>
-          {isAgent ? <small className="field-hint">The agent confirms cash received before this wallet is credited.</small> : role !== "CUSTOMER" && <>
-            <label htmlFor="topup-method">Payment method</label>
-            <select id="topup-method" value={topUpMethod} onChange={(event) => setTopUpMethod(event.target.value)}>
-              <option value="CASH">Cash</option>
-              <option value="CARD">Simulated card</option>
-            </select>
-          </>}
+          {isAgent && <small className="field-hint">The agent confirms cash received before this wallet is credited.</small>}
           {topUpMethod === "CARD" && <label className="checkbox-field">
             <input type="checkbox" checked={simulateCardFailure} onChange={(event) => setSimulateCardFailure(event.target.checked)} />
             <span>Simulate a declined card (no funds will be added)</span>
           </label>}
           <button className="primary-button full-button" disabled={topUpLoading || walletLoading || !wallet}>
-            {topUpLoading ? "Adding funds…" : role === "CUSTOMER" ? "Add funds" : "Record credit"}<Icon name="arrow" size={16} />
+            {topUpLoading ? "Adding funds…" : role === "CUSTOMER" ? "Add funds" : "Record cash top-up"}<Icon name="arrow" size={16} />
           </button>
-          <small className="field-hint">{role === "CUSTOMER" ? "Simulated card top-up; no real payment is collected." : "Development operation only; no real payment is collected."}</small>
+          <small className="field-hint">{role === "CUSTOMER" ? "Simulated card top-up; no real payment is collected." : "Record cash only after receiving it from the customer."}</small>
         </form>
       </div>}
     </section>

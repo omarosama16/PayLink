@@ -43,12 +43,12 @@ class WalletControllerTests {
     }
 
     @Test
-    void cashTopUpCannotBeMarkedAsCardFailure() {
+    void agentCashTopUpCannotBeMarkedAsCardFailure() {
         var request = new TopUpRequest(new BigDecimal("500.00"), "cash-test-1", "CASH", true);
-        var support = authenticated("support", "ROLE_SUPPORT");
+        var agent = authenticated("agent", "ROLE_AGENT");
 
         assertThrows(IllegalArgumentException.class,
-            () -> controller.topUp(UUID.randomUUID(), request, support));
+            () -> controller.topUp(UUID.randomUUID(), request, agent));
         verify(wallets, never()).topUp(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
             org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
             org.mockito.ArgumentMatchers.any());
