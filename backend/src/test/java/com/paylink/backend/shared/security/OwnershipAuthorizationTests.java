@@ -93,13 +93,13 @@ class OwnershipAuthorizationTests {
     }
 
     @Test
-    void supportCanTopUpCashAndCardAndLookUpCustomers() {
+    void supportCanLookUpCustomersButCannotTopUpTheirWallets() {
         var authentication = authenticated("support", "ROLE_SUPPORT");
         UUID customerId = UUID.randomUUID();
         when(customers.existsById(customerId)).thenReturn(true);
 
-        assertTrue(ownership.canTopUpCustomer(customerId, "CASH", authentication));
-        assertTrue(ownership.canTopUpCustomer(customerId, "CARD", authentication));
+        assertFalse(ownership.canTopUpCustomer(customerId, "CASH", authentication));
+        assertFalse(ownership.canTopUpCustomer(customerId, "CARD", authentication));
         assertTrue(ownership.canLookupCustomer(authentication));
     }
 

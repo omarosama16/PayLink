@@ -1,0 +1,35 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+INSERT INTO customers (id, name, phone, verification_level, blocked, password_hash)
+VALUES
+    ('11111111-1111-1111-1111-111111111111', 'Sara Basic', '+201000000001', 'BASIC', FALSE,
+        crypt('password123', gen_salt('bf', 10))),
+    ('22222222-2222-2222-2222-222222222222', 'Ahmed Verified', '+201000000002', 'VERIFIED', FALSE,
+        crypt('password123', gen_salt('bf', 10))),
+    ('33333333-3333-3333-3333-333333333333', 'Mona LowBal', '+201000000003', 'BASIC', FALSE,
+        crypt('password123', gen_salt('bf', 10))),
+    ('44444444-4444-4444-4444-444444444444', 'Kiosk Agent', '+201000000004', 'VERIFIED', FALSE,
+        crypt('password123', gen_salt('bf', 10)))
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO agents (customer_id, terminal_id, active)
+VALUES ('44444444-4444-4444-4444-444444444444', 'TERM-001', TRUE)
+ON CONFLICT (customer_id) DO NOTHING;
+
+INSERT INTO wallets (id, customer_id, currency)
+VALUES
+    ('aaaa1111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111', 'EGP'),
+    ('aaaa2222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222', 'EGP'),
+    ('aaaa3333-3333-3333-3333-333333333333', '33333333-3333-3333-3333-333333333333', 'EGP'),
+    ('aaaa4444-4444-4444-4444-444444444444', '44444444-4444-4444-4444-444444444444', 'EGP')
+ON CONFLICT (customer_id) DO NOTHING;
+
+INSERT INTO ledger_entries (id, wallet_id, payment_id, type, amount, reference)
+VALUES
+    ('bbbb1111-1111-1111-1111-111111111111', 'aaaa1111-1111-1111-1111-111111111111', NULL,
+        'TOP_UP', 1000.00, 'SEED-TOPUP-SARA'),
+    ('bbbb2222-2222-2222-2222-222222222222', 'aaaa2222-2222-2222-2222-222222222222', NULL,
+        'TOP_UP', 50000.00, 'SEED-TOPUP-AHMED'),
+    ('bbbb3333-3333-3333-3333-333333333333', 'aaaa3333-3333-3333-3333-333333333333', NULL,
+        'TOP_UP', 52.50, 'SEED-TOPUP-MONA')
+ON CONFLICT (id) DO NOTHING;
