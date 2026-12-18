@@ -2,6 +2,7 @@ package com.paylink.backend.features.paymentprocessing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.paylink.backend.features.audit.infrastructure.persistence.AuditLogJpaRepository;
@@ -30,10 +31,15 @@ import com.paylink.backend.features.reconciliation.domain.SettlementStatus;
 import com.paylink.backend.features.refund.application.RefundService;
 import com.paylink.backend.features.refund.domain.RefundStatus;
 import com.paylink.backend.features.wallet.application.WalletService;
+import com.paylink.backend.features.wallet.domain.LedgerEntryType;
+import com.paylink.backend.shared.security.CustomerUserDetailsService;
+import com.paylink.backend.shared.security.OwnershipAuthorization;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -43,11 +49,27 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.http.MediaType;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 class PaymentHardCaseIntegrationTests {
     private static final UUID ELECTRICITY_SERVICE = UUID.fromString("00000000-0000-0000-0000-000000000201");
     private static final UUID WATER_SERVICE = UUID.fromString("00000000-0000-0000-0000-000000000202");
@@ -63,6 +85,140 @@ class PaymentHardCaseIntegrationTests {
     @Autowired private NotificationJpaRepository notificationRows;
     @Autowired private NotificationRepository notificationRepository;
     @Autowired private AuditLogJpaRepository auditLogs;
+    @Autowired private CustomerUserDetailsService userDetailsService;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private OwnershipAuthorization ownership;
+    @Autowired private MockMvc mvc;
+
+    @Test
+    void seededAccountsAuthenticateWithTheirExpectedRoles() {
+        assertSeededAccount("+201000000001", "password123", "CUSTOMER");
+        assertSeededAccount("+201000000002", "password123", "CUSTOMER");
+        assertSeededAccount("+201000000003", "password123", "CUSTOMER");
+        assertSeededAccount("+201000000004", "password123", "AGENT");
+        assertSeededAccount("admin", "PayLinkAdmin2026!", "ADMIN");
+        assertSeededAccount("support", "PayLinkSupport2026!", "SUPPORT");
+
+        assertThrows(UsernameNotFoundException.class,
+            () -> userDetailsService.loadUserByUsername("+200000000000"));
+    }
+
+    @Test
+    void seededRolePermissionsKeepCustomerWalletsPrivateAndAllowAgentCashTopUp() {
+        UUID saraId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID ahmedId = UUID.fromString("22222222-2222-2222-2222-222222222222");
+        Authentication sara = authentication("+201000000001", "CUSTOMER");
+        Authentication agent = authentication("+201000000004", "AGENT");
+        Authentication support = authentication("support", "SUPPORT");
+        Authentication admin = authentication("admin", "ADMIN");
+
+        assertTrue(ownership.canAccessCustomer(saraId, sara));
+        assertFalse(ownership.canAccessCustomer(ahmedId, sara));
+        assertTrue(ownership.canTopUpCustomer(saraId, "CARD", sara));
+        assertFalse(ownership.canTopUpCustomer(ahmedId, "CARD", sara));
+        assertTrue(ownership.canTopUpCustomer(saraId, "CASH", agent));
+        assertFalse(ownership.canAccessCustomer(saraId, agent));
+        assertTrue(ownership.canAccessCustomer(saraId, support));
+        assertTrue(ownership.canAccessCustomer(saraId, admin));
+    }
+
+    @Test
+    void platformRevenueWalletCannotReceiveCustomerTopUps() {
+        UUID revenueCustomerId = UUID.fromString("00000000-0000-0000-0000-000000000099");
+
+        assertThrows(IllegalArgumentException.class, () -> wallets.topUp(revenueCustomerId,
+            new BigDecimal("1.00"), "revenue-topup-edge", "CASH", UUID.randomUUID(), "AGENT"));
+    }
+
+    @Test
+    void agentCashTopUpCreditsOnlyTheCustomerLedgerAndAuditsTheAgent() {
+        String phone = "010" + String.format("%08d", ThreadLocalRandom.current().nextInt(100_000_000));
+        Customer target = customers.register("Test agent cash", phone, "test-password-123");
+        Agent agent = customers.getAgentByTerminalId("TERM-001");
+        BigDecimal amount = new BigDecimal("25.00");
+
+        var entry = wallets.topUp(target.getId(), amount, "agent-cash-" + UUID.randomUUID(), "CASH",
+            agent.getId(), "AGENT");
+
+        var wallet = wallets.getWallet(target.getId());
+        assertEquals(amount, wallet.getAvailableBalance());
+        assertEquals(1, wallet.getEntries().size());
+        assertEquals(LedgerEntryType.TOP_UP, wallet.getEntries().get(0).type());
+        assertTrue(auditLogs.findTop100ByTargetIdOrderByCreatedAtDesc(entry.id()).stream()
+            .anyMatch(audit -> agent.getId().equals(audit.getActorId())
+                && "AGENT".equals(audit.getActorRole()) && "TOP_UP".equals(audit.getAction())));
+    }
+
+    @Test
+    void httpAuthorizationMatrixCoversAllSeededRolesWithoutChangingBalances() throws Exception {
+        String sara = basic("+201000000001", "password123");
+        String ahmed = basic("+201000000002", "password123");
+        String agent = basic("+201000000004", "password123");
+        String admin = basic("admin", "PayLinkAdmin2026!");
+        String support = basic("support", "PayLinkSupport2026!");
+        String saraWallet = "/api/wallets/11111111-1111-1111-1111-111111111111";
+        String ahmedWallet = "/api/wallets/22222222-2222-2222-2222-222222222222";
+        String revenueWallet = "/api/wallets/00000000-0000-0000-0000-000000000099";
+
+        mvc.perform(get("/api/customers/me").header("Authorization", sara)).andExpect(status().isOk());
+        mvc.perform(get("/api/customers/me").header("Authorization", ahmed)).andExpect(status().isOk());
+        mvc.perform(get("/api/customers/me").header("Authorization", agent)).andExpect(status().isOk());
+        mvc.perform(get("/api/customers/me").header("Authorization", admin)).andExpect(status().isOk());
+        mvc.perform(get("/api/customers/me").header("Authorization", support)).andExpect(status().isOk());
+
+        mvc.perform(get(saraWallet).header("Authorization", sara)).andExpect(status().isOk());
+        mvc.perform(get(ahmedWallet).header("Authorization", sara)).andExpect(status().isForbidden());
+        mvc.perform(get(saraWallet).header("Authorization", agent)).andExpect(status().isForbidden());
+        mvc.perform(get(saraWallet).header("Authorization", admin)).andExpect(status().isOk());
+        mvc.perform(get(saraWallet).header("Authorization", support)).andExpect(status().isOk());
+        mvc.perform(get(saraWallet)).andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/api/customers/by-phone").param("phone", "+201000000001")
+            .header("Authorization", agent)).andExpect(status().isOk());
+        mvc.perform(get("/api/customers/by-phone").param("phone", "+201000000001")
+            .header("Authorization", sara)).andExpect(status().isForbidden());
+
+        String failedCard = "{\"amount\":25,\"reference\":\"permission-card\",\"method\":\"CARD\",\"simulateFailure\":true}";
+        String failedCash = "{\"amount\":25,\"reference\":\"permission-cash\",\"method\":\"CASH\",\"simulateFailure\":true}";
+        mvc.perform(post(saraWallet + "/top-ups").header("Authorization", sara)
+            .contentType(MediaType.APPLICATION_JSON).content(failedCard)).andExpect(status().isPaymentRequired());
+        mvc.perform(post(ahmedWallet + "/top-ups").header("Authorization", sara)
+            .contentType(MediaType.APPLICATION_JSON).content(failedCard)).andExpect(status().isForbidden());
+        mvc.perform(post(saraWallet + "/top-ups").header("Authorization", sara)
+            .contentType(MediaType.APPLICATION_JSON).content(failedCash)).andExpect(status().isForbidden());
+        mvc.perform(post(saraWallet + "/top-ups").header("Authorization", agent)
+            .contentType(MediaType.APPLICATION_JSON).content(failedCash)).andExpect(status().isBadRequest());
+        mvc.perform(post(saraWallet + "/top-ups").header("Authorization", agent)
+            .contentType(MediaType.APPLICATION_JSON).content(failedCard)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/wallets/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/top-ups")
+            .header("Authorization", agent).contentType(MediaType.APPLICATION_JSON).content(failedCash))
+            .andExpect(status().isForbidden());
+        mvc.perform(post(revenueWallet + "/top-ups").header("Authorization", agent)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"amount\":25,\"reference\":\"revenue-http-edge\",\"method\":\"CASH\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(saraWallet + "/top-ups").header("Authorization", support)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"amount\":0,\"reference\":\"zero-http-edge\",\"method\":\"CASH\"}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    private String basic(String username, String password) {
+        String credentials = Base64.getEncoder().encodeToString(
+            (username + ":" + password).getBytes(StandardCharsets.UTF_8));
+        return "Basic " + credentials;
+    }
+
+    private void assertSeededAccount(String username, String password, String expectedRole) {
+        UserDetails user = userDetailsService.loadUserByUsername(username);
+        assertTrue(user.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_" + expectedRole)), username);
+        assertTrue(passwordEncoder.matches(password, user.getPassword()), username + " password hash");
+    }
+
+    private Authentication authentication(String username, String role) {
+        return new UsernamePasswordAuthenticationToken(username, "",
+            List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+    }
 
     @Test
     void duplicateIdempotencyKeyReturnsTheOriginalPaymentAndChargesOnce() {
@@ -75,7 +231,14 @@ class PaymentHardCaseIntegrationTests {
 
         assertEquals(first.getId(), duplicate.getId());
         assertEquals(PaymentState.Completed, duplicate.getCurrentState());
-        assertEquals(new BigDecimal("72.50"), wallets.getWallet(customer.getId()).getAvailableBalance());
+        var wallet = wallets.getWallet(customer.getId());
+        assertEquals(new BigDecimal("72.50"), wallet.getAvailableBalance());
+        assertTrue(wallet.getEntries().get(0).createdAt()
+            .isAfter(wallet.getEntries().get(wallet.getEntries().size() - 1).createdAt()));
+
+        var history = payments.getPayment(first.getReference()).getTransitions();
+        assertTrue(history.get(0).occurredAt()
+            .isAfter(history.get(history.size() - 1).occurredAt()));
     }
 
     @Test

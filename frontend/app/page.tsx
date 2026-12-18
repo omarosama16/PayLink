@@ -227,7 +227,7 @@ export default function Home() {
         {section === "catalog" && <CatalogPage authorization={authorization} role={role} onChooseService={(billerCode, serviceId) => { setBillInquirySelection({ billerCode, serviceId }); setSection("inquiry"); }} />}
         {section === "inquiry" && <BillInquiryPage authorization={authorization} customerId={customerId} role={role} terminalId={currentUser?.terminalId ?? ""} initialSelection={billInquirySelection} onDataChanged={refreshAccountData} />}
         {section === "invoices" && <AdminInvoicesPage authorization={authorization} />}
-        {section === "wallet" && <WalletPage wallet={wallet} walletLoading={walletLoading} customerId={customerId} setCustomerId={updateCustomerId} setWallet={setWallet} authorization={authorization} role={role} />}
+        {section === "wallet" && <WalletPage wallet={wallet} walletLoading={walletLoading} walletLoadError={walletLoadError} customerId={customerId} setCustomerId={updateCustomerId} setWallet={setWallet} authorization={authorization} role={role} />}
         {section === "payments" && <PaymentsPage authorization={authorization} customerId={customerId} role={role} terminalId={currentUser?.terminalId ?? ""} onDataChanged={refreshAccountData} onStartBillPayment={() => setSection("inquiry")} />}
         {section === "refunds" && <RefundsPage authorization={authorization} customerId={customerId} role={role} onDataChanged={refreshAccountData} />}
         {section === "operations" && <OperationsPage authorization={authorization} />}

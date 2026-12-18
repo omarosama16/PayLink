@@ -4,7 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface CustomerRepository {
-    /** TODO: Find a customer by normalized phone number for registration uniqueness. */
+    /** Find a customer by normalized phone number. */
     Optional<Customer> findByPhone(String normalizedPhone);
 
     /** Find a customer by identifier. */
@@ -13,7 +13,7 @@ public interface CustomerRepository {
     Optional<Agent> findAgentByTerminalId(String terminalId);
     Optional<Agent> findAgentByCustomerId(UUID customerId);
 
-    /** TODO: Persist the customer and return its stored representation. */
+    /** Persist the customer and return its stored representation. */
     Customer save(Customer customer);
 
     Customer saveWithPassword(Customer customer, String passwordHash);

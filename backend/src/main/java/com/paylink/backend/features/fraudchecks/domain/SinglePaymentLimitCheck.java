@@ -12,7 +12,7 @@ public class SinglePaymentLimitCheck extends FraudCheckHandler {
         this.config = config;
     }
 
-    /** TODO: Enforce configured bill-amount minimum and maximum, returning a clear rejection reason. */
+    /** Enforce configured payment amount bounds and return a clear rejection reason. */
     @Override
     protected FraudCheckResult evaluate(Payment payment, Customer customer, Wallet wallet) {
         if (payment.getAmount().compareTo(config.minSinglePaymentAmount()) < 0)

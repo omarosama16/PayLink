@@ -22,19 +22,19 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
         this.mapper = mapper;
     }
 
-    /** TODO: Load the persistence record and map it to the domain model. */
+    /** Load the persistence record and map it to the domain model. */
     @Override
     public Optional<Notification> findById(UUID notificationId) {
         return jpaRepository.findById(notificationId).map(mapper::toDomain);
     }
 
-    /** TODO: Map to a persistence record, save it, and map the saved record back. */
+    /** Map to a persistence record, save it, and map the saved record back. */
     @Override
     public Notification save(Notification notification) {
         return mapper.toDomain(jpaRepository.save(mapper.toEntity(notification)));
     }
 
-    /** TODO: Query PENDING records and map them for retry eligibility evaluation. */
+    /** Query pending records eligible for retry and map them to the domain model. */
     @Override
     public List<Notification> findPendingForRetry() {
         return jpaRepository.findAllByStatusAndNextAttemptAtLessThanEqual(

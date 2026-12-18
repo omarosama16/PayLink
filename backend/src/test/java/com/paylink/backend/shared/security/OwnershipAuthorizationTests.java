@@ -1,6 +1,7 @@
 package com.paylink.backend.shared.security;
 
 import com.paylink.backend.features.customer.infrastructure.persistence.AgentJpaRepository;
+import com.paylink.backend.features.customer.infrastructure.persistence.AgentEntity;
 import com.paylink.backend.features.customer.infrastructure.persistence.CustomerEntity;
 import com.paylink.backend.features.customer.infrastructure.persistence.CustomerJpaRepository;
 import com.paylink.backend.features.paymentprocessing.infrastructure.persistence.PaymentEntity;
@@ -48,6 +49,60 @@ class OwnershipAuthorizationTests {
     @Test
     void adminCanAccessAnyCustomer() {
         assertTrue(ownership.canAccessCustomer(UUID.randomUUID(), authenticated("admin", "ROLE_ADMIN")));
+    }
+
+    @Test
+    void customerCanOnlyTopUpOwnWalletByCard() {
+        UUID ownId = UUID.randomUUID();
+        UUID otherId = UUID.randomUUID();
+        when(customers.findByPhone("+201000000001")).thenReturn(Optional.of(customer(ownId)));
+        var authentication = authenticated("+201000000001", "ROLE_CUSTOMER");
+
+        assertTrue(ownership.canTopUpCustomer(ownId, "CARD", authentication));
+        assertFalse(ownership.canTopUpCustomer(otherId, "CARD", authentication));
+        assertFalse(ownership.canTopUpCustomer(ownId, "CASH", authentication));
+    }
+
+    @Test
+    void activeAgentCanTopUpCustomerByCashButNotCard() {
+        UUID agentId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        when(customers.findByPhone("+201000000001")).thenReturn(Optional.of(customer(agentId)));
+        when(agents.findById(agentId)).thenReturn(Optional.of(new AgentEntity(agentId, "TERM-1", true, java.time.Instant.now())));
+        when(customers.existsById(customerId)).thenReturn(true);
+        var authentication = authenticated("+201000000001", "ROLE_AGENT");
+
+        assertTrue(ownership.canTopUpCustomer(customerId, "CASH", authentication));
+        assertFalse(ownership.canTopUpCustomer(customerId, "CARD", authentication));
+        assertTrue(ownership.canLookupCustomer(authentication));
+    }
+
+    @Test
+    void inactiveAgentCannotTopUpOrLookUpCustomers() {
+        UUID agentId = UUID.randomUUID();
+        when(customers.findByPhone("+201000000001")).thenReturn(Optional.of(customer(agentId)));
+        when(agents.findById(agentId)).thenReturn(Optional.of(new AgentEntity(agentId, "TERM-1", false, java.time.Instant.now())));
+
+        var authentication = authenticated("+201000000001", "ROLE_AGENT");
+        assertFalse(ownership.canTopUpCustomer(UUID.randomUUID(), "CASH", authentication));
+        assertFalse(ownership.canLookupCustomer(authentication));
+    }
+
+    @Test
+    void supportCanTopUpCashAndCardAndLookUpCustomers() {
+        var authentication = authenticated("support", "ROLE_SUPPORT");
+        UUID customerId = UUID.randomUUID();
+
+        assertTrue(ownership.canTopUpCustomer(customerId, "CASH", authentication));
+        assertTrue(ownership.canTopUpCustomer(customerId, "CARD", authentication));
+        assertTrue(ownership.canLookupCustomer(authentication));
+    }
+
+    @Test
+    void customerCannotLookUpOtherCustomers() {
+        when(customers.findByPhone("+201000000001")).thenReturn(Optional.of(customer(UUID.randomUUID())));
+
+        assertFalse(ownership.canLookupCustomer(authenticated("+201000000001", "ROLE_CUSTOMER")));
     }
 
     private CustomerEntity customer(UUID id) {

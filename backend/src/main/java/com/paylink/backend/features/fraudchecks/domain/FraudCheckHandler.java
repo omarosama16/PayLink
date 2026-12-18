@@ -7,7 +7,7 @@ import com.paylink.backend.features.paymentprocessing.domain.Payment;
 public abstract class FraudCheckHandler {
     private FraudCheckHandler next;
 
-    /** TODO: Configure the next check in the chain while preventing accidental cycles. */
+    /** Configure the next check in the chain while preventing accidental cycles. */
     public FraudCheckHandler setNext(FraudCheckHandler next) {
         if (next == this) throw new IllegalArgumentException("A fraud check cannot link to itself");
         for (FraudCheckHandler item = next; item != null; item = item.next) {
@@ -17,7 +17,7 @@ public abstract class FraudCheckHandler {
         return next;
     }
 
-    /** TODO: Keep fail-fast chain behavior and preserve the first rejection reason. */
+    /** Run checks in order and return the first rejection result. */
     public final FraudCheckResult check(Payment payment, Customer customer, Wallet wallet) {
         if (payment == null || customer == null || wallet == null)
             throw new IllegalArgumentException("Payment, customer, and wallet are required for fraud checks");
@@ -29,7 +29,7 @@ public abstract class FraudCheckHandler {
         return next == null ? allowedResult() : next.check(payment, customer, wallet);
     }
 
-    /** TODO: Evaluate this rule without mutating payment or wallet state. */
+    /** Evaluate this rule without mutating payment or wallet state. */
     protected abstract FraudCheckResult evaluate(Payment payment, Customer customer, Wallet wallet);
 
     public static FraudCheckResult allowedResult() {

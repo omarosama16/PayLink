@@ -23,8 +23,8 @@ public record Notification(
     String providerMessageId
 ) {
     /**
-     * TODO: Create a notification in PENDING state with retryCount set to zero.
-     * Require identifiers, recipient, channel, and template to be valid.
+     * Create a PENDING notification with no failed delivery attempts.
+     * Identifiers, recipient, channel, and template must be valid.
      */
     public static Notification pending(
         UUID id,
@@ -49,8 +49,8 @@ public record Notification(
     }
 
     /**
-     * TODO: Return a copy in SENT state after the provider accepts delivery.
-     * Do not change retryCount.
+     * Return a copy in SENT state after the provider accepts delivery.
+     * The retry count is unchanged.
      */
     public Notification markSent() {
         return markSent(null);
@@ -63,8 +63,8 @@ public record Notification(
     }
 
     /**
-     * TODO: Return a copy with retryCount incremented after a failed delivery.
-     * Keep status PENDING while retry policy allows another attempt.
+     * Return a copy with retryCount incremented after a failed delivery.
+     * The notification remains PENDING until retries are exhausted.
      */
     public Notification recordFailedAttempt() {
         return failedAttempt(Instant.now(), "Delivery failed");
@@ -78,7 +78,7 @@ public record Notification(
     }
 
     /**
-     * TODO: Return a copy in UNDELIVERED state after retry attempts are exhausted.
+     * Return a copy in UNDELIVERED state after retry attempts are exhausted.
      */
     public Notification markUndelivered() {
         if (status != NotificationStatus.PENDING) throw new IllegalStateException("Only pending notifications can be marked undelivered");

@@ -60,7 +60,7 @@ public class CustomerController {
     }
 
     @GetMapping("/by-phone")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPPORT')")
+    @PreAuthorize("@ownership.canLookupCustomer(authentication)")
     public CustomerResponse getByPhone(@RequestParam String phone) {
         return toResponse(customers.getCustomerByPhone(phone));
     }

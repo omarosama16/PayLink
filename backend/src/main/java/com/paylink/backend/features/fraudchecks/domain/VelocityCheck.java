@@ -19,7 +19,7 @@ public class VelocityCheck extends FraudCheckHandler {
         this.recentAttempts = recentAttempts;
     }
 
-    /** TODO: Count all attempts in the configured rolling window and block after the threshold. */
+    /** Reject when attempts in the configured rolling window reach the threshold. */
     @Override
     protected FraudCheckResult evaluate(Payment payment, Customer customer, Wallet wallet) {
         if (recentAttempts >= config.velocityPaymentThreshold())

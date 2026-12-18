@@ -5,9 +5,8 @@ package com.paylink.backend.features.notifications.domain;
  */
 public interface NotificationProvider {
     /**
-     * TODO: Send the notification through the provider selected for its channel.
-     * Return a rejected result for a delivery failure; do not throw provider errors
-     * into payment processing.
+     * Send through the provider selected for the notification channel.
+     * Report delivery failures as rejected results so they cannot affect payment processing.
      */
     NotificationDeliveryResult send(Notification notification);
 }

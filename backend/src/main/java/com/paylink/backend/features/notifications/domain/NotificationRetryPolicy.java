@@ -10,7 +10,7 @@ import java.util.List;
  * assignment and must be supplied by configuration rather than invented here.
  */
 public record NotificationRetryPolicy(int maxRetries, List<Duration> retryDelays) {
-    /** TODO: Validate that the retry limit and configured delays are consistent. */
+    /** Validate that the retry limit and configured delays are consistent. */
     public NotificationRetryPolicy {
         if (maxRetries < 0 || retryDelays == null || retryDelays.size() < maxRetries)
             throw new IllegalArgumentException("Retry policy needs a non-negative limit and a delay for each retry");
@@ -20,8 +20,7 @@ public record NotificationRetryPolicy(int maxRetries, List<Duration> retryDelays
     }
 
     /**
-     * TODO: Check whether another delivery attempt is allowed for the number of
-     * attempts already made.
+     * Check whether another delivery attempt is allowed for the number of attempts already made.
      */
     public boolean allowsRetry(int attemptsMade) {
         if (attemptsMade < 0) throw new IllegalArgumentException("Attempt count cannot be negative");
@@ -29,8 +28,7 @@ public record NotificationRetryPolicy(int maxRetries, List<Duration> retryDelays
     }
 
     /**
-     * TODO: Return the configured delay before the next retry, validating the
-     * attempt number and handling a missing configured delay explicitly.
+     * Return the configured delay before the next retry, validating the attempt number.
      */
     public Duration delayBeforeRetry(int attemptsMade) {
         if (attemptsMade < 0 || attemptsMade >= maxRetries) throw new IllegalArgumentException("No retry delay is configured for this attempt");

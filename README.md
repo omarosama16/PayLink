@@ -1,6 +1,14 @@
 # PayLink
 
+[![PayLink CI](https://github.com/omarosama16/PayLink/actions/workflows/ci.yml/badge.svg)](https://github.com/omarosama16/PayLink/actions/workflows/ci.yml)
+
 PayLink is a Java 21, Spring Boot 4.2, PostgreSQL 17, RabbitMQ, and Next.js bill-payment and digital wallet application.
+
+## Test coverage
+
+Backend CI generates a JaCoCo report for feature domain classes and biller adapters. The CI run summary displays the exact combined line-coverage percentage; the 70% coverage gate applies to feature domain classes.
+
+Open the [latest CI run](https://github.com/omarosama16/PayLink/actions/workflows/ci.yml), check the **Backend Build and Tests** job summary for the percentage, or download the `backend-coverage` artifact and open `index.html` for class-level details.
 
 ## Run with Two Commands
 

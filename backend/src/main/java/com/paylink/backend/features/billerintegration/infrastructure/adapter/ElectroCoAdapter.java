@@ -1,7 +1,6 @@
 package com.paylink.backend.features.billerintegration.infrastructure.adapter;
 
 import com.paylink.backend.features.billinquiry.domain.BillInquiryResult;
-import com.paylink.backend.features.billerintegration.domain.BillerAdapter;
 import com.paylink.backend.features.billerintegration.domain.BillerPaymentResult;
 import com.paylink.backend.features.billercatalog.domain.BillerService;
 import com.paylink.backend.features.paymentprocessing.domain.Payment;

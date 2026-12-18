@@ -120,7 +120,7 @@ public class RefundWorkflowService implements RefundService {
     public List<Refund> listRefunds(RefundStatus status) {
         List<RefundEntity> rows = status == null
             ? refunds.findAllByOrderByRequestedAtDesc()
-            : refunds.findAllByStatusOrderByRequestedAtAsc(status);
+            : refunds.findAllByStatusOrderByRequestedAtDesc(status);
         return rows.stream().map(this::toDomain).toList();
     }
 

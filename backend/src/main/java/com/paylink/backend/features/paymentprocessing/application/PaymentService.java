@@ -133,7 +133,7 @@ public class PaymentService implements PaymentOrchestrator {
     }
 
     private Payment load(PaymentEntity entity) {
-        List<PaymentTransition> history = transitions.findAllByPaymentIdOrderByOccurredAt(entity.getId()).stream()
+        List<PaymentTransition> history = transitions.findAllByPaymentIdOrderByOccurredAtDesc(entity.getId()).stream()
             .map(mapper::toDomain).toList();
         return mapper.toDomain(entity, history);
     }
@@ -309,12 +309,7 @@ public class PaymentService implements PaymentOrchestrator {
     }
 
     public Payment resolveBillerOutcome(String paymentReference, PaymentState outcome, String reason) {
-        Payment payment = transactionTemplate.execute(status -> applyBillerOutcome(paymentReference, outcome, reason));
-        if (payment != null && payment.getCurrentState() == PaymentState.Completed)
-            events.publishEvent(new PaymentOutcomeEvent(payment, true));
-        else if (payment != null && payment.getCurrentState() == PaymentState.Refunded)
-            events.publishEvent(new PaymentOutcomeEvent(payment, false));
-        return payment;
+        return transactionTemplate.execute(status -> applyBillerOutcome(paymentReference, outcome, reason));
     }
 
     private Payment applyBillerOutcome(String paymentReference, PaymentState outcome, String reason) {
@@ -347,7 +342,9 @@ public class PaymentService implements PaymentOrchestrator {
             throw new IllegalArgumentException("Biller outcome must be Completed or Failed");
         }
         entity.update(payment);
-        return load(entity);
+        Payment updated = load(entity);
+        events.publishEvent(new PaymentOutcomeEvent(updated, updated.getCurrentState() == PaymentState.Completed));
+        return updated;
     }
 
     public Payment markUnknown(String paymentReference) {

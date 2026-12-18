@@ -9,9 +9,9 @@ import com.paylink.backend.features.paymentprocessing.domain.Payment;
  * outage cannot roll back or delay payment completion.
  */
 public interface PaymentEventListener {
-    /** TODO: Queue SMS and PUSH receipt notifications for a completed payment. */
+    /** Queue SMS and PUSH receipt notifications for a completed payment. */
     void onPaymentCompleted(Payment payment);
 
-    /** TODO: Queue SMS and PUSH failure notifications with a clear failure reason. */
+    /** Queue SMS and PUSH failure notifications with a clear failure reason. */
     void onPaymentFailed(Payment payment);
 }

@@ -14,7 +14,7 @@ public interface RefundJpaRepository extends JpaRepository<RefundEntity, UUID> {
     boolean existsByPaymentId(UUID paymentId);
     List<RefundEntity> findAllByOrderByRequestedAtDesc();
     List<RefundEntity> findTop50ByCustomerIdOrderByRequestedAtDesc(UUID customerId);
-    List<RefundEntity> findAllByStatusOrderByRequestedAtAsc(RefundStatus status);
+    List<RefundEntity> findAllByStatusOrderByRequestedAtDesc(RefundStatus status);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from RefundEntity r where r.id = :id")
     Optional<RefundEntity> findByIdForUpdate(@Param("id") UUID id);

@@ -6,5 +6,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface PaymentTransitionJpaRepository
     extends JpaRepository<PaymentTransitionEntity, UUID> {
-    List<PaymentTransitionEntity> findAllByPaymentIdOrderByOccurredAt(UUID paymentId);
+    List<PaymentTransitionEntity> findAllByPaymentIdOrderByOccurredAtDesc(UUID paymentId);
 }
