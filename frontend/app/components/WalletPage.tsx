@@ -2,49 +2,70 @@
 
 import { useState, type FormEvent } from "react";
 import type { Wallet } from "../types";
-import { readError } from "../types";
+import { apiRequest, jsonBody } from "../api/http";
 import { Feedback, EmptyState } from "./Feedback";
 import { Icon } from "./Icon";
 import { LedgerTable } from "./LedgerTable";
+import { CompactId } from "./CompactId";
 
-export function WalletPage({ wallet, customerId, setCustomerId, setWallet, authorization }: { wallet: Wallet | null; customerId: string; setCustomerId: (id: string) => void; setWallet: (wallet: Wallet | null) => void; authorization: string }) {
-  const [loading, setLoading] = useState(false);
+export function WalletPage({ wallet, walletLoading = false, walletLoadError = "", customerId, setCustomerId, setWallet, authorization, role }: {
+  wallet: Wallet | null;
+  walletLoading?: boolean;
+  walletLoadError?: string;
+  customerId: string;
+  setCustomerId: (id: string) => void;
+  setWallet: (wallet: Wallet | null) => void;
+  authorization: string;
+  role: string;
+}) {
+  const canSelectCustomer = role === "ADMIN" || role === "SUPPORT";
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [topUpAmount, setTopUpAmount] = useState("");
   const [topUpLoading, setTopUpLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
 
-  async function loadWallet(event?: FormEvent) {
+  async function refreshWallet(event?: FormEvent) {
     event?.preventDefault();
-    if (!customerId.trim()) { setMessage("Enter a customer ID first."); setError(true); return; }
-    setLoading(true); setMessage("");
+    if (!customerPhone.trim()) { setMessage("Enter the customer's phone number to find their wallet."); setError(true); return; }
+    setRefreshing(true); setMessage("");
     try {
-      const response = await fetch(`/backend/api/wallets/${encodeURIComponent(customerId.trim())}`, { cache: "no-store", headers: authorization ? { Authorization: authorization } : {} });
-      if (!response.ok) throw new Error(await readError(response));
-      setWallet(await response.json() as Wallet); setMessage("Wallet data refreshed."); setError(false);
-    } catch (cause) { setWallet(null); setMessage(cause instanceof Error ? cause.message : "Could not reach the service."); setError(true); }
-    finally { setLoading(false); }
+      const customer = await apiRequest<{ id: string }>(`/api/customers/by-phone?phone=${encodeURIComponent(customerPhone.trim())}`, authorization);
+      const loadedWallet = await apiRequest<Wallet>(`/api/wallets/${encodeURIComponent(customer.id)}`, authorization);
+      setCustomerId(customer.id);
+      setWallet(loadedWallet);
+      setMessage("Customer wallet loaded."); setError(false);
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Could not refresh the wallet."); setError(true);
+    } finally { setRefreshing(false); }
   }
 
   async function submitTopUp(event: FormEvent) {
     event.preventDefault();
     const amount = Number(topUpAmount);
-    if (!wallet || !customerId.trim()) { setMessage("Load a wallet before topping it up."); setError(true); return; }
+    if (!wallet || !customerId.trim()) { setMessage("Sign in and wait for the wallet to load before topping up."); setError(true); return; }
     if (!Number.isFinite(amount) || amount < 0.01) { setMessage("Enter an amount greater than zero."); setError(true); return; }
     setTopUpLoading(true); setMessage("");
     try {
-      const response = await fetch(`/backend/api/wallets/${encodeURIComponent(customerId.trim())}/top-ups`, { method: "POST", headers: { "Content-Type": "application/json", ...(authorization ? { Authorization: authorization } : {}) }, body: JSON.stringify({ amount, reference: `TOPUP-${crypto.randomUUID()}` }) });
-      if (!response.ok) throw new Error(await readError(response));
+      await apiRequest(`/api/wallets/${encodeURIComponent(customerId.trim())}/top-ups`, authorization, {
+        method: "POST", body: jsonBody({ amount, reference: `TOPUP-${crypto.randomUUID()}` }),
+      });
       setTopUpAmount(""); setMessage("Top-up recorded successfully."); setError(false);
-      await loadWallet();
+      await refreshWallet();
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Could not complete the top-up."); setError(true); }
     finally { setTopUpLoading(false); }
   }
 
   return <>
-    <section className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> WALLET ACCOUNT</div><h1>Your <span>wallet</span></h1><p>Review balances and recorded transactions for a customer.</p></div></section>
-    <section className="wallet-tools-grid"><div className="panel wallet-load-panel"><div className="panel-heading"><div><h2>Wallet details</h2><p>Load the wallet for an existing customer</p></div><span className="panel-symbol"><Icon name="wallet" /></span></div><form onSubmit={loadWallet} className="form-stack"><label htmlFor="customer-id">Customer ID</label><div className="input-row"><input id="customer-id" value={customerId} onChange={(event) => setCustomerId(event.target.value)} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" dir="ltr" autoComplete="off" /><button className="primary-button" disabled={loading}>{loading ? "Loading…" : "Load wallet"}</button></div><small className="field-hint">Enter a valid UUID for a customer in the database.</small></form>{message && <Feedback message={message} error={error} />}{wallet && <div className="wallet-id"><span>Wallet ID</span><code>{wallet.id}</code></div>}</div>
-      <div className="panel topup-panel"><div className="panel-heading"><div><h2>Test top-up</h2><p>Adds a TOP_UP entry to the wallet ledger</p></div><span className="panel-symbol symbol-green"><Icon name="plus" /></span></div><form onSubmit={submitTopUp} className="form-stack"><label htmlFor="topup-amount">Top-up amount <span className="label-unit">Egyptian pounds</span></label><div className="amount-input"><input id="topup-amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={topUpAmount} onChange={(event) => setTopUpAmount(event.target.value)} placeholder="0.00" dir="ltr" /><span>EGP</span></div><button className="primary-button full-button" disabled={topUpLoading || !wallet}>{topUpLoading ? "Recording…" : "Confirm top-up"}<Icon name="arrow" size={16} /></button><small className="field-hint">This is a test operation. It does not charge a real card.</small></form></div></section>
-    <section className="panel full-panel"><div className="panel-heading"><div><h2>Wallet ledger</h2><p>{wallet ? `${wallet.entries.length} recorded transactions` : "Load a wallet to view its transactions"}</p></div><span className="live-tag"><i /> LEDGER</span></div>{wallet ? <LedgerTable entries={wallet.entries} /> : <EmptyState icon="receipt" title="No wallet data" description="Enter a customer ID above to load wallet activity." />}</section>
+    <section className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> WALLET ACCOUNT</div><h1>{canSelectCustomer ? <>Customer <span>wallet</span></> : <>Your <span>wallet</span></>}</h1><p>{canSelectCustomer ? "Select a customer account to review its balance and transaction history." : "Your balance and transaction history load automatically after sign-in."}</p></div></section>
+    <section className={`wallet-tools-grid ${canSelectCustomer ? "" : "wallet-customer-layout"}`}>
+      <div className="panel wallet-load-panel"><div className="panel-heading"><div><h2>Wallet details</h2><p>{wallet ? "Your wallet is up to date" : "Waiting for your account wallet"}</p></div><span className="panel-symbol"><Icon name="wallet" /></span></div>
+        {canSelectCustomer ? <form onSubmit={refreshWallet} className="form-stack"><label htmlFor="customer-phone">Customer phone</label><div className="input-row"><input id="customer-phone" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="+201…" dir="ltr" autoComplete="tel" /><button className="secondary-button" disabled={refreshing || walletLoading || !customerPhone.trim()}>{refreshing ? "Loading…" : "Find wallet"}</button></div><small className="field-hint">Find the account by the phone number registered to it.</small></form> : <p className="field-hint">Your wallet is linked to your account and loads automatically.</p>}
+        {walletLoading && <p className="field-hint">Loading balance and ledger…</p>}{walletLoadError && !message && <Feedback message={walletLoadError} error />}{message && <Feedback message={message} error={error} />}{wallet && <div className="wallet-id"><span>Wallet</span><CompactId value={wallet.id} /></div>}
+      </div>
+      {canSelectCustomer && <div className="panel topup-panel"><div className="panel-heading"><div><h2>Test wallet credit</h2><p>Record a development ledger entry</p></div><span className="panel-symbol symbol-green"><Icon name="plus" /></span></div><form onSubmit={submitTopUp} className="form-stack"><label htmlFor="topup-amount">Credit amount <span className="label-unit">Egyptian pounds</span></label><div className="amount-input"><input id="topup-amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={topUpAmount} onChange={(event) => setTopUpAmount(event.target.value)} placeholder="0.00" dir="ltr" /><span>EGP</span></div><button className="primary-button full-button" disabled={topUpLoading || walletLoading || !wallet}>{topUpLoading ? "Recording…" : "Record credit"}<Icon name="arrow" size={16} /></button><small className="field-hint">Development operation only; no real payment is collected.</small></form></div>}
+    </section>
+    <section className="panel full-panel"><div className="panel-heading"><div><h2>Wallet ledger</h2><p>{wallet ? `${wallet.entries.length} recorded transactions` : walletLoading ? "Loading transaction history…" : "Transaction history appears automatically"}</p></div><span className="live-tag"><i /> LEDGER</span></div>{wallet ? <LedgerTable entries={wallet.entries} /> : <EmptyState icon="receipt" title={walletLoading ? "Loading your wallet" : "No wallet data yet"} description={walletLoadError || "Sign in to load your balance and wallet activity automatically."} />}</section>
   </>;
 }
