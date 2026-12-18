@@ -42,8 +42,7 @@ jobs:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/paylink
           SPRING_DATASOURCE_USERNAME: paylink
           SPRING_DATASOURCE_PASSWORD: paylink_dev_password
-        run: |
-          ./mvnw -B clean verify
+        run: mvn --batch-mode --no-transfer-progress clean verify
 
       - name: Add JaCoCo coverage to job summary
         if: always()
