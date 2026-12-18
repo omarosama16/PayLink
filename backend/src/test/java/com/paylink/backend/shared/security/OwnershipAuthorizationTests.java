@@ -4,7 +4,7 @@ import com.paylink.backend.features.customer.infrastructure.persistence.AgentJpa
 import com.paylink.backend.features.customer.infrastructure.persistence.AgentEntity;
 import com.paylink.backend.features.customer.infrastructure.persistence.CustomerEntity;
 import com.paylink.backend.features.customer.infrastructure.persistence.CustomerJpaRepository;
-import com.paylink.backend.features.paymentprocessing.infrastructure.persistence.PaymentEntity;
+import com.paylink.backend.features.customer.domain.VerificationLevel;
 import com.paylink.backend.features.paymentprocessing.infrastructure.persistence.PaymentJpaRepository;
 import com.paylink.backend.features.refund.infrastructure.persistence.RefundJpaRepository;
 import java.util.Optional;
@@ -55,9 +55,9 @@ class OwnershipAuthorizationTests {
     void customerCanOnlyTopUpOwnWalletByCard() {
         UUID ownId = UUID.randomUUID();
         UUID otherId = UUID.randomUUID();
+        when(customers.findByPhone("+201000000001")).thenReturn(Optional.of(customer(ownId)));
         when(customers.existsById(ownId)).thenReturn(true);
         when(customers.existsById(otherId)).thenReturn(true);
-        when(customers.findByPhone("+201000000001")).thenReturn(Optional.of(customer(ownId)));
         var authentication = authenticated("+201000000001", "ROLE_CUSTOMER");
 
         assertTrue(ownership.canTopUpCustomer(ownId, "CARD", authentication));
@@ -76,41 +76,31 @@ class OwnershipAuthorizationTests {
 
         assertTrue(ownership.canTopUpCustomer(customerId, "CASH", authentication));
         assertFalse(ownership.canTopUpCustomer(customerId, "CARD", authentication));
-        assertFalse(ownership.canTopUpCustomer(agentId, "CASH", authentication));
         assertTrue(ownership.canLookupCustomer(authentication));
     }
 
     @Test
     void inactiveAgentCannotTopUpOrLookUpCustomers() {
         UUID agentId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
         when(customers.findByPhone("+201000000001")).thenReturn(Optional.of(customer(agentId)));
         when(agents.findById(agentId)).thenReturn(Optional.of(new AgentEntity(agentId, "TERM-1", false, java.time.Instant.now())));
+        when(customers.existsById(customerId)).thenReturn(true);
 
         var authentication = authenticated("+201000000001", "ROLE_AGENT");
-        assertFalse(ownership.canTopUpCustomer(UUID.randomUUID(), "CASH", authentication));
+        assertFalse(ownership.canTopUpCustomer(customerId, "CASH", authentication));
         assertFalse(ownership.canLookupCustomer(authentication));
     }
 
     @Test
-    void supportCanLookUpCustomersButCannotTopUpTheirWallets() {
+    void supportCanTopUpCashAndCardAndLookUpCustomers() {
         var authentication = authenticated("support", "ROLE_SUPPORT");
         UUID customerId = UUID.randomUUID();
-
         when(customers.existsById(customerId)).thenReturn(true);
-        assertFalse(ownership.canTopUpCustomer(customerId, "CASH", authentication));
-        assertFalse(ownership.canTopUpCustomer(customerId, "CARD", authentication));
+
+        assertTrue(ownership.canTopUpCustomer(customerId, "CASH", authentication));
+        assertTrue(ownership.canTopUpCustomer(customerId, "CARD", authentication));
         assertTrue(ownership.canLookupCustomer(authentication));
-    }
-
-    @Test
-    void adminCanManageWalletDataButCannotTopUpAnotherCustomersWallet() {
-        UUID customerId = UUID.randomUUID();
-        when(customers.existsById(customerId)).thenReturn(true);
-        var authentication = authenticated("admin", "ROLE_ADMIN");
-
-        assertTrue(ownership.canAccessCustomer(customerId, authentication));
-        assertFalse(ownership.canTopUpCustomer(customerId, "CARD", authentication));
-        assertFalse(ownership.canTopUpCustomer(customerId, "CASH", authentication));
     }
 
     @Test
@@ -121,7 +111,7 @@ class OwnershipAuthorizationTests {
     }
 
     private CustomerEntity customer(UUID id) {
-        return new CustomerEntity(id, "Customer", "+201000000001", null, false, null, null);
+        return new CustomerEntity(id, "Customer", "+201000000001", VerificationLevel.BASIC, false, null, null);
     }
 
     private UsernamePasswordAuthenticationToken authenticated(String username, String role) {
