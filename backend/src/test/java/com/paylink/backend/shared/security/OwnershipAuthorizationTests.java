@@ -55,6 +55,8 @@ class OwnershipAuthorizationTests {
     void customerCanOnlyTopUpOwnWalletByCard() {
         UUID ownId = UUID.randomUUID();
         UUID otherId = UUID.randomUUID();
+        when(customers.existsById(ownId)).thenReturn(true);
+        when(customers.existsById(otherId)).thenReturn(true);
         when(customers.findByPhone("+201000000001")).thenReturn(Optional.of(customer(ownId)));
         var authentication = authenticated("+201000000001", "ROLE_CUSTOMER");
 
@@ -74,6 +76,7 @@ class OwnershipAuthorizationTests {
 
         assertTrue(ownership.canTopUpCustomer(customerId, "CASH", authentication));
         assertFalse(ownership.canTopUpCustomer(customerId, "CARD", authentication));
+        assertFalse(ownership.canTopUpCustomer(agentId, "CASH", authentication));
         assertTrue(ownership.canLookupCustomer(authentication));
     }
 
@@ -89,13 +92,25 @@ class OwnershipAuthorizationTests {
     }
 
     @Test
-    void supportCanTopUpCashAndCardAndLookUpCustomers() {
+    void supportCanLookUpCustomersButCannotTopUpTheirWallets() {
         var authentication = authenticated("support", "ROLE_SUPPORT");
         UUID customerId = UUID.randomUUID();
 
-        assertTrue(ownership.canTopUpCustomer(customerId, "CASH", authentication));
-        assertTrue(ownership.canTopUpCustomer(customerId, "CARD", authentication));
+        when(customers.existsById(customerId)).thenReturn(true);
+        assertFalse(ownership.canTopUpCustomer(customerId, "CASH", authentication));
+        assertFalse(ownership.canTopUpCustomer(customerId, "CARD", authentication));
         assertTrue(ownership.canLookupCustomer(authentication));
+    }
+
+    @Test
+    void adminCanManageWalletDataButCannotTopUpAnotherCustomersWallet() {
+        UUID customerId = UUID.randomUUID();
+        when(customers.existsById(customerId)).thenReturn(true);
+        var authentication = authenticated("admin", "ROLE_ADMIN");
+
+        assertTrue(ownership.canAccessCustomer(customerId, authentication));
+        assertFalse(ownership.canTopUpCustomer(customerId, "CARD", authentication));
+        assertFalse(ownership.canTopUpCustomer(customerId, "CASH", authentication));
     }
 
     @Test

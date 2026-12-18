@@ -30,11 +30,12 @@ public class OwnershipAuthorization {
     }
 
     public boolean canTopUpCustomer(UUID customerId, String method, Authentication authentication) {
-        if (isStaff(authentication)) return true;
+        if (customerId == null || !customers.existsById(customerId)) return false;
         if ("CARD".equals(method) && hasRole(authentication, "CUSTOMER"))
             return canAccessCustomer(customerId, authentication);
-        if ("CASH".equals(method) && customerId != null && isActiveAgent(authentication))
-            return customers.existsById(customerId);
+        if ("CASH".equals(method) && isActiveAgent(authentication))
+            return customers.findByPhone(authentication.getName())
+                .map(agent -> !agent.getId().equals(customerId)).orElse(false);
         return false;
     }
 

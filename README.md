@@ -19,7 +19,7 @@ git clone <repository-url> && cd PayLink
 docker compose up -d --build
 ```
 
-No `.env` file is required for a local demo; Compose uses development defaults and applies Flyway database migrations (`V1`–`V9`) automatically.
+No `.env` file is required for a local demo; Compose uses development defaults and applies all Flyway database migrations (`V1`–`V15`) automatically.
 * **Dashboard:** <http://localhost:3000>
 * **Backend & Swagger OpenAPI:** <http://localhost:8080/swagger-ui.html>
 * **Health Check:** <http://localhost:8080/actuator/health>

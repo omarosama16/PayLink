@@ -42,8 +42,8 @@ public class WalletController {
     public LedgerEntryResponse topUp(@PathVariable UUID customerId, @Valid @RequestBody TopUpRequest request,
                                      Authentication authentication) {
         String role = ActorIdentity.role(authentication);
-        if (!request.method().equals("CARD") && !walletsRoleCanAcceptCash(role)) {
-            throw new AccessDeniedException("Only staff can record cash wallet credits");
+        if (!request.method().equals("CARD") && !role.equals("AGENT")) {
+            throw new AccessDeniedException("Only an active agent can record a cash wallet top-up");
         }
         if (request.simulateFailure()) {
             if (!request.method().equals("CARD"))
@@ -52,9 +52,5 @@ public class WalletController {
         }
         return responses.toResponse(wallets.topUp(customerId, request.amount(), request.reference(), request.method(),
             ActorIdentity.id(authentication), role));
-    }
-
-    private boolean walletsRoleCanAcceptCash(String role) {
-        return role.equals("ADMIN") || role.equals("SUPPORT") || role.equals("AGENT");
     }
 }

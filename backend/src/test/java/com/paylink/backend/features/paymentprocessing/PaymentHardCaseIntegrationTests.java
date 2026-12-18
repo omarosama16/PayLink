@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.paylink.backend.features.audit.infrastructure.persistence.AuditLogJpaRepository;
 import com.paylink.backend.features.billerintegration.domain.BillerCallback;
 import com.paylink.backend.features.billerintegration.infrastructure.adapter.TopUpNetAdapter;
+import com.paylink.backend.features.billinquiry.application.BillInquiryService;
 import com.paylink.backend.features.customer.application.CustomerService;
 import com.paylink.backend.features.customer.domain.Agent;
 import com.paylink.backend.features.customer.domain.Customer;
@@ -79,6 +80,7 @@ class PaymentHardCaseIntegrationTests {
     @Autowired private CustomerService customers;
     @Autowired private WalletService wallets;
     @Autowired private PaymentApplicationService payments;
+    @Autowired private BillInquiryService billInquiries;
     @Autowired private TopUpNetAdapter topUpNet;
     @Autowired private ReconciliationService reconciliation;
     @Autowired private RefundService refunds;
@@ -96,6 +98,9 @@ class PaymentHardCaseIntegrationTests {
         assertSeededAccount("+201000000002", "password123", "CUSTOMER");
         assertSeededAccount("+201000000003", "password123", "CUSTOMER");
         assertSeededAccount("+201000000004", "password123", "AGENT");
+        assertSeededAccount("+201000000005", "password123", "AGENT");
+        assertSeededAccount("+201000000006", "password123", "AGENT");
+        assertSeededAccount("+201000000007", "password123", "AGENT");
         assertSeededAccount("admin", "PayLinkAdmin2026!", "ADMIN");
         assertSeededAccount("support", "PayLinkSupport2026!", "SUPPORT");
 
@@ -128,6 +133,65 @@ class PaymentHardCaseIntegrationTests {
 
         assertThrows(IllegalArgumentException.class, () -> wallets.topUp(revenueCustomerId,
             new BigDecimal("1.00"), "revenue-topup-edge", "CASH", UUID.randomUUID(), "AGENT"));
+    }
+
+    @Test
+    void singlePaymentAndDailyLimitsRejectWithClearReasons() {
+        Customer overSingleLimit = customerWithBalance("single-limit", "20000.00");
+        Payment tooLarge = payments.createPayment(payment(overSingleLimit, ELECTRICITY_SERVICE,
+            "single-limit-" + UUID.randomUUID(), "10001.00", "meterNumber", "meter-over-limit", "SUCCESS"));
+        assertEquals(PaymentState.Rejected, tooLarge.getCurrentState());
+        assertTrue(tooLarge.getOutcomeReason().contains("exceeds the maximum of 10000.00"));
+        assertEquals(new BigDecimal("20000.00"), wallets.getWallet(overSingleLimit.getId()).getAvailableBalance());
+
+        Customer dailyLimit = customerWithBalance("daily-limit", "10000.00");
+        Payment withinSingleLimit = payments.createPayment(payment(dailyLimit, ELECTRICITY_SERVICE,
+            "daily-under-" + UUID.randomUUID(), "4900.00", "meterNumber", "meter-under-daily", "SUCCESS"));
+        assertEquals(PaymentState.Completed, withinSingleLimit.getCurrentState(), withinSingleLimit.getOutcomeReason());
+
+        Payment overDailyLimit = payments.createPayment(payment(dailyLimit, ELECTRICITY_SERVICE,
+            "daily-over-" + UUID.randomUUID(), "200.00", "meterNumber", "meter-over-daily", "SUCCESS"));
+        assertEquals(PaymentState.Rejected, overDailyLimit.getCurrentState());
+        assertTrue(overDailyLimit.getOutcomeReason().contains("Daily payment limit of 5000.00 would be exceeded"));
+    }
+
+    @Test
+    void everyWalletMovementHasAnAuditRecordWithAReason() {
+        Customer customer = customerWithBalance("audit-coverage", "100.00");
+        Payment completed = payments.createPayment(payment(customer, ELECTRICITY_SERVICE,
+            "audit-coverage-" + UUID.randomUUID(), "25.00", "meterNumber", "meter-audit", "SUCCESS"));
+        assertEquals(PaymentState.Completed, completed.getCurrentState());
+
+        var entries = wallets.getWallet(customer.getId()).getEntries();
+        assertFalse(entries.isEmpty());
+        for (var entry : entries) {
+            var records = auditLogs.findTop100ByTargetIdOrderByCreatedAtDesc(entry.id()).stream()
+                .filter(audit -> "LedgerEntry".equals(audit.getTargetEntity()))
+                .filter(audit -> entry.type().name().equals(audit.getAction()))
+                .toList();
+            assertEquals(1, records.size(), "Each ledger entry must have exactly one audit row");
+            assertFalse(records.getFirst().getReason().isBlank(), "Money movement audit must include a reason");
+            assertNotNull(records.getFirst().getCreatedAt());
+        }
+    }
+
+    @Test
+    void electroCoBillInquiryP95StaysBelowTwoSeconds() {
+        for (int i = 0; i < 3; i++) {
+            billInquiries.inquire(ELECTRICITY_SERVICE, "meter-inquiry-warmup",
+                Map.of("meterNumber", "meter-inquiry-warmup"));
+        }
+
+        long[] elapsedNanos = new long[20];
+        for (int i = 0; i < elapsedNanos.length; i++) {
+            String account = "meter-inquiry-" + i;
+            long start = System.nanoTime();
+            billInquiries.inquire(ELECTRICITY_SERVICE, account, Map.of("meterNumber", account));
+            elapsedNanos[i] = System.nanoTime() - start;
+        }
+        java.util.Arrays.sort(elapsedNanos);
+        long p95Millis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(elapsedNanos[18]);
+        assertTrue(p95Millis < 2_000, "ElectroCo inquiry p95 was " + p95Millis + " ms");
     }
 
     @Test
@@ -190,6 +254,13 @@ class PaymentHardCaseIntegrationTests {
             .contentType(MediaType.APPLICATION_JSON).content(failedCash)).andExpect(status().isBadRequest());
         mvc.perform(post(saraWallet + "/top-ups").header("Authorization", agent)
             .contentType(MediaType.APPLICATION_JSON).content(failedCard)).andExpect(status().isForbidden());
+        mvc.perform(post(saraWallet + "/top-ups").header("Authorization", support)
+            .contentType(MediaType.APPLICATION_JSON).content(failedCash)).andExpect(status().isForbidden());
+        mvc.perform(post(saraWallet + "/top-ups").header("Authorization", admin)
+            .contentType(MediaType.APPLICATION_JSON).content(failedCard)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/wallets/44444444-4444-4444-4444-444444444444/top-ups")
+            .header("Authorization", agent).contentType(MediaType.APPLICATION_JSON).content(failedCash))
+            .andExpect(status().isForbidden());
         mvc.perform(post("/api/wallets/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/top-ups")
             .header("Authorization", agent).contentType(MediaType.APPLICATION_JSON).content(failedCash))
             .andExpect(status().isForbidden());
